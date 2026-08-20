@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>SIMCE·PAES Insight — Gabriel Bocaz</title>
+    <link rel="stylesheet" href="css/styles.css" />
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js" defer></script>
+  </head>
+  <body>
+    <div class="app">
+      <aside class="side">
+        <div class="brand">
+          <img id="brandLogo" src="" alt="Logo" />
+          <div><b>SIMCE·PAES</b><span>Insight</span></div>
+        </div>
+        <div class="nav">
+          <button class="active" data-view="dashboard">Dashboard</button>
+          <button data-view="skills">Informe habilidades</button>
+          <button data-view="students">Estudiantes</button>
+          <button data-view="compare">Comparar cursos</button>
+          <button data-view="ai">Plan con IA</button>
+          <button data-view="help">Ayuda</button>
+          <button data-view="settings" data-admin-only>Configuración</button>
+        </div>
+        <div class="privacy">🔒 Los archivos se procesan en este computador.</div>
+      </aside>
+      <main class="main">
+        <header class="top">
+          <div>
+            <small>PLATAFORMA DE ANÁLISIS ACADÉMICO</small>
+            <b id="schoolTop">Colegio Bicentenario Mary Ward</b>
+          </div>
+          <div class="accessBox">
+            <span class="roleBadge" id="roleBadge">🔐 Administrador</span>
+            <button class="accessButton" id="accessButton">Cambiar acceso</button>
+            <img id="topLogo" src="" alt="Logo" />
+          </div>
+        </header>
+        <div class="content">
+          <div id="notice" class="notice"></div>
+          <section id="dashboard" class="view active">
+            <div class="hero">
+              <div>
+                <div class="eyebrow">CENTRO DE CONTROL ACADÉMICO</div>
+                <h1>Convierte resultados en decisiones.</h1>
+                <p>
+                  Importa ensayos SIMCE o PAES desde Excel/PDF, valida los
+                  registros, proyecta el siguiente ensayo y detecta dónde reforzar.
+                </p>
+              </div>
+              <button class="primary" id="pick" data-admin-only>📂 Analizar archivos</button>
+            </div>
+            <div class="upload" id="drop" data-admin-only>
+              <b>Arrastra aquí tus planillas o documentos</b>
+              <span>Solo ensayos SIMCE y PAES · Excel .xlsx/.xls y PDF · carga múltiple</span>
+              <input id="files" hidden type="file" multiple accept=".xlsx,.xls,.pdf" />
+            </div>
+            <div class="toolbar">
+              <div class="segments">
+                <button class="on" data-test="Todos">Todos</button>
+                <button data-test="SIMCE">SIMCE</button>
+                <button data-test="PAES">PAES</button>
+              </div>
+              <label>Curso
+                <select id="course"><option>Todos</option></select>
+              </label>
+              <label>Asignatura
+                <select id="subject"><option>Todos</option></select>
+              </label>
+              <label>Ensayo / prueba
+                <select id="evaluation"><option>Todos</option></select>
+              </label>
+              <div class="valid" id="valid">Sin datos cargados</div>
+            </div>
+            <div class="kpis">
+              <article class="kpi">
+                <span>Promedio del curso</span><b id="avg">0</b><small>Meta: 230</small>
+              </article>
+              <article class="kpi">
+                <span>Nota equivalente</span><b id="grade">1,0</b><small>Escala 1,0–7,0</small>
+              </article>
+              <article class="kpi">
+                <span>Sobre la meta</span><b id="pass">0%</b><small id="passDetail">0 de 0</small>
+              </article>
+              <article class="kpi">
+                <span>Mejoraron</span><b id="improved">0</b><small>Vs. medición anterior</small>
+              </article>
+            </div>
+            <div class="forecastKpis">
+              <article class="kpi">
+                <span>Pronóstico próximo ensayo</span>
+                <b id="forecastScore">—</b>
+                <small id="forecastScoreDetail">Tendencia de los ensayos cargados</small>
+              </article>
+              <article class="kpi">
+                <span>Ritmo por ensayo</span>
+                <b id="forecastSlope">—</b>
+                <small id="forecastSlopeDetail">Puntos estimados entre mediciones</small>
+              </article>
+              <article class="kpi">
+                <span>Proyección sobre 230</span>
+                <b id="forecastPass">—</b>
+                <small id="forecastPassDetail">Si se mantiene la tendencia</small>
+              </article>
+              <article class="kpi">
+                <span>Riesgo proyectado</span>
+                <b id="forecastRisk">—</b>
+                <small>Estudiantes que seguirían bajo la meta</small>
+              </article>
+            </div>
+            <div class="grid">
+              <article class="panel">
+                <div class="eyebrow">DISTRIBUCIÓN DE PUNTAJES</div>
+                <h2>Radiografía del curso</h2>
+                <div class="bars" id="bars"></div>
+                <p class="warning" id="warning"></p>
+              </article>
+              <article class="panel aiCard">
+                <div class="eyebrow">ANÁLISIS PEDAGÓGICO</div>
+                <h2>¿Dónde reforzar primero?</h2>
+                <p>
+                  El plan combina brechas de habilidades, promedios de curso y el
+                  pronóstico del siguiente ensayo.
+                </p>
+                <ul>
+                  <li id="risk">0 estudiantes bajo la meta</li>
+                </ul>
+                <div class="aiSummary" id="aiSummary">
+                  Carga datos para ver un plan basado en habilidades y promedios.
+                  Si configura OpenRouter, la IA lo redacta como informe docente.
+                </div>
+                <button class="primary" id="runAI">✨ Generar plan con IA</button>
+              </article>
+            </div>
+            <article class="panel forecastPanel">
+              <div class="eyebrow">PRONÓSTICO CON DATOS REALES</div>
+              <h2 id="forecastTitle">Proyección del siguiente ensayo</h2>
+              <p class="forecastHint" id="forecastHint">
+                Se estima con una recta sobre los promedios de cada ensayo. No reemplaza
+                el juicio profesional: indica la trayectoria si el ritmo actual se mantiene.
+              </p>
+              <div class="timeline" id="forecastChart"></div>
+              <div class="scroll" id="forecastSkills"></div>
+            </article>
+            <article class="panel progressPanel">
+              <div class="eyebrow">AVANCE ENTRE ENSAYOS</div>
+              <h2 id="progressTitle">Evolución SIMCE del curso</h2>
+              <div class="timeline" id="timeline"></div>
+            </article>
+            <div id="attention"></div>
+          </section>
+          <section id="skills" class="view">
+            <div class="hero">
+              <div>
+                <div class="eyebrow">INFORME GRUPAL UMÁXIMO</div>
+                <h1>Informe de habilidades</h1>
+                <p>
+                  Compara todos los ensayos SIMCE o PAES del nivel, mantiene cada
+                  curso separado y muestra avances, brechas y proyección por habilidad.
+                </p>
+              </div>
+              <div class="exportRow">
+                <button class="secondary" id="pickSkills" data-admin-only>Subir informe grupal</button>
+                <button class="secondary" id="exportSkillXlsx">Descargar Excel</button>
+                <button class="primary" id="exportSkillPdf">Descargar PDF</button>
+              </div>
+            </div>
+            <div class="toolbar skillReportToolbar">
+              <label>Nivel
+                <select id="skillLevel"><option>Sin niveles</option></select>
+              </label>
+              <label>Cursos incluidos
+                <select id="skillCourse"><option>Sin cursos</option></select>
+              </label>
+              <label>Asignatura
+                <select id="skillSubject"><option>Todos</option></select>
+              </label>
+              <label>Tipo
+                <select id="skillAssessment"><option>Todos</option></select>
+              </label>
+              <label>Ordenar gráfico
+                <select id="skillSort">
+                  <option value="decline">Mayor bajada</option>
+                  <option value="increase">Mayor subida</option>
+                  <option value="current">Mayor logro actual</option>
+                  <option value="name">Nombre de habilidad</option>
+                </select>
+              </label>
+            </div>
+            <div class="trialSequence" id="skillTrialSequence"></div>
+            <div class="skillReportKpis">
+              <article>
+                <small>ÚLTIMO PUNTAJE</small><b id="skillKpiScore">—</b>
+                <span>Escala informada en el PDF</span>
+              </article>
+              <article>
+                <small>CAMBIO DE PUNTAJE</small><b id="skillKpiScoreDelta">—</b>
+                <span>Último ensayo menos el anterior</span>
+              </article>
+              <article>
+                <small>LOGRO ACTUAL</small><b id="skillKpiCurrent">—</b>
+                <span>Promedio ponderado por preguntas</span>
+              </article>
+              <article>
+                <small>CAMBIO PROMEDIO</small><b id="skillKpiDelta">—</b>
+                <span>Actual menos ensayo anterior</span>
+              </article>
+              <article>
+                <small>MAYOR BAJADA</small><b id="skillKpiDrop">—</b>
+                <span id="skillKpiDropDetail">Sin comparación</span>
+              </article>
+              <article>
+                <small>PRONÓSTICO LOGRO</small><b id="skillKpiForecast">—</b>
+                <span id="skillKpiForecastDetail">Proyección del siguiente ensayo</span>
+              </article>
+            </div>
+            <div class="skillChartsGrid">
+              <article class="panel metricChart">
+                <div class="eyebrow">EVOLUCIÓN DE PUNTAJE</div>
+                <h2>Puntaje grupal por ensayo</h2>
+                <div class="metricBars" id="skillScoreChart"></div>
+              </article>
+              <article class="panel metricChart">
+                <div class="eyebrow">EVOLUCIÓN DE LOGRO</div>
+                <h2>Porcentaje grupal por ensayo</h2>
+                <div class="metricBars" id="skillOverallChart"></div>
+              </article>
+            </div>
+            <article class="panel skillPanel">
+              <div class="eyebrow">SERIE COMPLETA DE HABILIDADES</div>
+              <h2 id="skillTitle">Evolución de habilidades en todos los ensayos</h2>
+              <div class="skillLegend">
+                <span><i class="previous"></i>Ensayos anteriores</span>
+                <span><i class="current"></i>Último ensayo</span>
+                <span>pp = puntos porcentuales</span>
+              </div>
+              <div class="courseLegend" id="skillCourseLegend"></div>
+              <div class="skillSummary">
+                <div>
+                  <div class="skillBars" id="skillBars"></div>
+                  <p class="metricDefinition" id="skillDefinition">
+                    La variación en pp corresponde al porcentaje actual menos el anterior.
+                    El pronóstico usa la misma serie de ensayos.
+                  </p>
+                </div>
+                <aside class="skillAlert" id="skillAlert">
+                  <small>MAYOR DESCENSO</small>
+                  <strong>Sin comparación</strong>
+                  <p>
+                    Se requieren al menos dos informes grupales del mismo curso y asignatura.
+                  </p>
+                </aside>
+              </div>
+              <div class="scroll" id="skillTable"></div>
+              <h3>Resumen de pruebas</h3>
+              <div class="scroll" id="skillTrialTable"></div>
+              <h3>Brechas entre cursos por prueba</h3>
+              <div class="scroll" id="skillGapTable"></div>
+            </article>
+          </section>
+          <section id="students" class="view">
+            <div class="hero">
+              <div>
+                <div class="eyebrow">ANÁLISIS INDIVIDUAL</div>
+                <h1>Resultados por estudiante</h1>
+                <p>Puntaje, nota, evolución, nivel, prioridad y proyección.</p>
+              </div>
+              <div class="exportRow">
+                <button class="secondary" id="exportXlsx">Descargar Excel</button>
+                <button class="secondary" id="exportPdf">Descargar PDF</button>
+              </div>
+            </div>
+            <div id="allStudents"></div>
+          </section>
+          <section id="compare" class="view">
+            <div class="hero">
+              <div>
+                <div class="eyebrow">COMPARACIÓN INTERACTIVA</div>
+                <h1>Comparar cursos y pruebas</h1>
+                <p>Contrasta promedios, aprobación, pronóstico y desempeño por asignatura.</p>
+              </div>
+              <div class="exportRow">
+                <button class="secondary" id="exportCompareXlsx">Exportar comparación</button>
+                <button class="secondary" id="exportComparePdf">Informe comparativo PDF</button>
+              </div>
+            </div>
+            <div class="toolbar">
+              <label>Evaluación <select id="compareAssessment"></select></label>
+              <label>Asignatura <select id="compareSubject"></select></label>
+              <label>Prueba / habilidad
+                <select id="compareEvaluation"><option>Todos</option></select>
+              </label>
+              <div class="valid" id="compareCount"></div>
+            </div>
+            <article class="panel tablePanel">
+              <div class="eyebrow">PROMEDIO POR CURSO</div>
+              <h2 id="compareTitle">Comparación general</h2>
+              <div class="compareChart" id="compareChart"></div>
+            </article>
+            <div class="compareGrid" id="compareCards"></div>
+          </section>
+          <section id="ai" class="view">
+            <div class="hero">
+              <div>
+                <div class="eyebrow">DATOS LOCALES + OPENROUTER</div>
+                <h1>Plan de mejora pedagógica</h1>
+              </div>
+              <div class="dataActions">
+                <button class="secondary" id="exportAI">Informe HTML</button>
+                <button class="secondary" id="exportAIPdf">Informe PDF</button>
+                <button class="primary" id="rerun">Regenerar análisis</button>
+              </div>
+            </div>
+            <article class="panel">
+              <div class="eyebrow" id="modelTitle">PLAN BASADO EN DATOS</div>
+              <h2>Informe pedagógico <span class="localBadge" id="planSource">Local</span></h2>
+              <div class="planContext" id="aiContext">
+                <div><small>Curso</small><b>Sin selección</b></div>
+                <div><small>Prueba</small><b>Sin selección</b></div>
+                <div><small>Asignatura</small><b>Sin selección</b></div>
+                <div><small>Resultados</small><b>0</b></div>
+              </div>
+              <div id="aiOutput" class="aiOutput">
+                Aún no hay un plan generado. Cargue ensayos y genere el análisis:
+                primero se arma con habilidades y promedios; si hay API Key, la IA lo
+                redacta como informe docente.
+              </div>
+            </article>
+          </section>
+          <section id="help" class="view">
+            <div class="hero">
+              <div>
+                <div class="eyebrow">GUÍA DE USO</div>
+                <h1>Cómo utilizar la plataforma</h1>
+                <p>Un recorrido breve desde la carga hasta el informe pedagógico.</p>
+              </div>
+            </div>
+            <div class="helpGrid">
+              <article class="helpStep">
+                <strong>1</strong>
+                <h3>Cargar y validar</h3>
+                <p>
+                  En modo Administrador, seleccione varios Excel o PDF. Revise que el
+                  curso, la asignatura, el tipo de evaluación y la cantidad de registros
+                  sean correctos. La plataforma excluye automáticamente pruebas comunes
+                  y diagnósticos.
+                </p>
+              </article>
+              <article class="helpStep">
+                <strong>2</strong>
+                <h3>Filtrar la medición</h3>
+                <p>
+                  Elija SIMCE o PAES; después seleccione curso, asignatura y ensayo con
+                  fecha. Cada medición se mantiene separada para comparar el avance entre
+                  aplicaciones.
+                </p>
+              </article>
+              <article class="helpStep">
+                <strong>3</strong>
+                <h3>Interpretar y proyectar</h3>
+                <p>
+                  Use el dashboard, el pronóstico y el informe de habilidades. El
+                  pronóstico estima el siguiente ensayo con la tendencia real; no inventa
+                  puntajes.
+                </p>
+              </article>
+              <article class="helpStep">
+                <strong>4</strong>
+                <h3>Generar y exportar</h3>
+                <p>
+                  El plan remedial se construye con habilidades y promedios del curso.
+                  Si configura OpenRouter, la IA lo convierte en un informe docente.
+                  Descargue Excel, PDF o el plan.
+                </p>
+              </article>
+            </div>
+            <article class="panel tablePanel">
+              <div class="eyebrow">PERFILES DE ACCESO</div>
+              <h2>Administrador y Visualización</h2>
+              <div class="scroll">
+                <table class="roleTable">
+                  <thead>
+                    <tr>
+                      <th>Acción</th>
+                      <th>Administrador</th>
+                      <th>Visualización</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>Cargar, importar o eliminar datos</td>
+                      <td>✓</td>
+                      <td>—</td>
+                    </tr>
+                    <tr>
+                      <td>Cambiar colegio, logo, IA y PIN</td>
+                      <td>✓</td>
+                      <td>—</td>
+                    </tr>
+                    <tr>
+                      <td>Ver dashboard, habilidades, estudiantes y comparaciones</td>
+                      <td>✓</td>
+                      <td>✓</td>
+                    </tr>
+                    <tr>
+                      <td>Generar análisis con datos e IA configurada</td>
+                      <td>✓</td>
+                      <td>✓</td>
+                    </tr>
+                    <tr>
+                      <td>Descargar Excel, PDF e informes</td>
+                      <td>✓</td>
+                      <td>✓</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="pinNote">
+                El PIN controla la interfaz de este archivo local. No reemplaza un
+                sistema de usuarios en servidor. Para proteger datos personales,
+                mantenga también protegido el computador y los respaldos JSON.
+              </div>
+            </article>
+            <article class="panel tablePanel">
+              <div class="eyebrow">RECOMENDACIONES</div>
+              <h2>Buenas prácticas</h2>
+              <p>
+                Exporte un respaldo JSON después de cada jornada, no comparta la API
+                Key y verifique curso, fecha y prueba antes de generar el análisis. Si
+                entrega la carpeta a otra persona, los datos no viajan dentro de los
+                archivos.
+              </p>
+            </article>
+          </section>
+          <section id="settings" class="view" data-admin-only>
+            <div class="hero">
+              <div>
+                <div class="eyebrow">PERSONALIZACIÓN Y CONEXIONES</div>
+                <h1>Configuración</h1>
+                <p>Cambia la identidad institucional y conecta la IA.</p>
+              </div>
+            </div>
+            <div class="settings">
+              <article class="panel">
+                <div class="eyebrow">IDENTIDAD</div>
+                <h2>Establecimiento</h2>
+                <label class="field">Nombre<input id="school" value="Colegio Bicentenario Mary Ward" /></label>
+                <div class="logoEdit">
+                  <img id="logoPreview" src="" alt="Vista previa del logo" />
+                  <div>
+                    <b>Logo institucional</b>
+                    <p><button class="secondary" id="logoBtn">Cambiar logo</button></p>
+                    <input id="logoFile" hidden type="file" accept="image/png,image/jpeg,image/webp" />
+                  </div>
+                </div>
+              </article>
+              <article class="panel">
+                <div class="eyebrow">INTELIGENCIA ARTIFICIAL</div>
+                <h2>OpenRouter</h2>
+                <label class="field">API Key<input id="api" type="password" placeholder="sk-or-v1-…" autocomplete="off" />
+                  <small>No se guarda en disco: desaparece al cerrar el archivo.</small>
+                </label>
+                <label class="field">Modelo<select id="model">
+                    <option value="openrouter/free">openrouter/free · automático</option>
+                    <option value="google/gemma-3-27b-it:free">Gemma 3 27B · gratuito</option>
+                    <option value="meta-llama/llama-3.3-70b-instruct:free">Llama 3.3 70B · gratuito</option>
+                  </select></label>
+                <button class="secondary" id="testAI">🧪 Probar conexión</button>
+                <div id="connection"></div>
+              </article>
+              <article class="panel">
+                <div class="eyebrow">CONTROL DE ACCESO</div>
+                <h2>PIN de Administrador</h2>
+                <label class="field">Nuevo PIN<input id="adminPin" type="password" inputmode="numeric" maxlength="12" placeholder="Mínimo 4 caracteres" /></label>
+                <label class="field">Confirmar PIN<input id="adminPinConfirm" type="password" inputmode="numeric" maxlength="12" placeholder="Repita el PIN" /></label>
+                <button class="secondary" id="savePin">Guardar o cambiar PIN</button>
+                <div class="pinNote">Al pasar a Visualización, se solicitará este PIN para volver a Configuración.</div>
+              </article>
+            </div>
+            <article class="panel tablePanel">
+              <div class="eyebrow">DATOS GUARDADOS</div>
+              <h2>Administración del historial</h2>
+              <p>Los registros quedan almacenados en este navegador y se acumulan al subir nuevas planillas.</p>
+              <div class="dataActions">
+                <button class="secondary" id="exportData">Exportar respaldo JSON</button>
+                <button class="secondary" id="importData">Importar respaldo</button>
+                <button class="secondary danger" id="clearData">Eliminar historial</button>
+                <input hidden id="backupFile" type="file" accept="application/json,.json" />
+              </div>
+              <div class="status ok" id="storageStatus"></div>
+            </article>
+            <article class="rights">
+              <b>🛡️ Autoría protegida</b>
+              <p>
+                Aplicación diseñada y desarrollada por Gabriel Eduardo Bocaz Salamanca.
+                El establecimiento y su logo pueden cambiar; los créditos del autor se mantienen.
+              </p>
+            </article>
+          </section>
+        </div>
+        <footer class="foot">
+          © <span id="year"></span> ·
+          <b>Diseñado y desarrollado por Gabriel Eduardo Bocaz Salamanca</b> ·
+          Todos los derechos reservados
+        </footer>
+      </main>
+    </div>
+    <script src="js/analytics.js"></script>
+    <script src="js/app.js"></script>
+    <script type="module">
+      import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
+      pdfjsLib.GlobalWorkerOptions.workerSrc =
+        "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+      globalThis.pdfjsLib = pdfjsLib;
+    </script>
+  </body>
+</html>
