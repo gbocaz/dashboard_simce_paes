@@ -1776,7 +1776,10 @@ td {
                   registros, proyecta el siguiente ensayo y detecta dónde reforzar.
                 </p>
               </div>
-              <button class="primary" id="pick" data-admin-only>📂 Analizar archivos</button>
+              <div class="exportRow">
+                <button class="primary" id="pick" data-admin-only>📂 Analizar archivos</button>
+                <button class="secondary" id="exportDashboardPdf">Descargar PDF</button>
+              </div>
             </div>
             <div class="upload" id="drop" data-admin-only>
               <b>Arrastra aquí tus planillas o documentos</b>
@@ -1908,19 +1911,19 @@ td {
               </label>
               <label>Indicador UMáximo
                 <select id="skillFamily">
-                  <option value="Todos">Todos los indicadores</option>
-                  <option value="Habilidad">Solo habilidades</option>
-                  <option value="informe">Tópicos y habilidades (informe)</option>
+                  <option value="Habilidad">Habilidades por nombre</option>
+                  <option value="informe">Tópicos y habilidades</option>
                   <option value="Tópico">Solo tópicos / contenidos</option>
                   <option value="Contenido">Solo contenidos</option>
+                  <option value="Todos">Todos los indicadores</option>
                 </select>
               </label>
               <label>Ordenar gráfico
                 <select id="skillSort">
+                  <option value="name">Nombre de habilidad</option>
                   <option value="decline">Mayor bajada</option>
                   <option value="increase">Mayor subida</option>
                   <option value="current">Mayor logro actual</option>
-                  <option value="name">Nombre de habilidad</option>
                 </select>
               </label>
             </div>
@@ -3181,9 +3184,17 @@ td {
     return `<span class="familyPill family-${escapeHtml(label)}">${escapeHtml(label)}</span>`;
   }
 
+  function skillHeading(row) {
+    return escapeHtml(skillPlainName(row));
+  }
+
+  function skillPlainName(row) {
+    return String(row?.skill || skillLabel(row) || "").trim();
+  }
+
   function familyVisible(row, pool, mode) {
     const family = indicatorFamily(row);
-    const selected = mode || $("#skillFamily")?.value || "Todos";
+    const selected = mode || $("#skillFamily")?.value || "Habilidad";
     if (selected === "Todos") return true;
     if (
       selected === "Habilidad" ||
@@ -3638,7 +3649,7 @@ td {
       ? `<table><thead><tr><th>Habilidad</th><th>Logro actual</th><th>Cambio</th><th>Pronóstico</th></tr></thead><tbody>${weak
           .map(
             (item) =>
-          `<tr><td>${familyBadge(item.family)}<b>${escapeHtml(item.skill)}</b></td><td>${Number.isFinite(item.current) ? `${A.nfmt(item.current, 1)}%` : "—"}</td><td class="${item.delta < 0 ? "down" : item.delta > 0 ? "up" : ""}">${A.deltaText(item.delta)}</td><td>${A.nfmt(item.forecast.next, 1)}%</td></tr>`,
+          `<tr><td><b>${skillHeading(item)}</b></td><td>${Number.isFinite(item.current) ? `${A.nfmt(item.current, 1)}%` : "—"}</td><td class="${item.delta < 0 ? "down" : item.delta > 0 ? "up" : ""}">${A.deltaText(item.delta)}</td><td>${A.nfmt(item.forecast.next, 1)}%</td></tr>`,
           )
           .join("")}</tbody></table>`
       : "";
@@ -3712,15 +3723,21 @@ td {
       : '<div class="emptyState"><b>Sin ensayos comparables</b>Carga dos o más ensayos del mismo curso para ver el avance.</div>';
   }
 
-  function renderStudents() {
+  function trialDisplayName(row) {
+    return A.cleanTrialName(row.evaluationName || row.assessment, row.assessment);
+  }
+
+  function scoreMovement(delta, empty = "Línea base") {
+    if (delta == null) return empty;
+    if (delta > 0) return "Subió";
+    if (delta < 0) return "Bajó";
+    return "Se mantuvo";
+  }
+
+  function studentDossiers() {
     const rows = progressRows();
-    if (!rows.length) {
-      $("#allStudents").innerHTML =
-        '<div class="emptyState"><b>No hay resultados cargados</b>Los análisis aparecerán después de importar archivos.</div>';
-      return;
-    }
     const forecasts = studentForecastMap(rows);
-    const groups = [...A.groupBy(rows, A.studentKey).entries()]
+    return [...A.groupBy(rows, A.studentKey).entries()]
       .map(([, items]) => {
         const trials = items.slice().sort(A.compareTrials);
         const first = trials[0];
@@ -3730,22 +3747,6 @@ td {
           previous == null ? null : latest.score - previous.score;
         const totalDelta =
           trials.length > 1 ? latest.score - first.score : null;
-        const trend =
-          lastDelta == null
-            ? "Sin comparación"
-            : lastDelta > 0
-              ? "Subió"
-              : lastDelta < 0
-                ? "Bajó"
-                : "Se mantuvo";
-        const overall =
-          totalDelta == null
-            ? "Línea base"
-            : totalDelta > 0
-              ? "Mejoró"
-              : totalDelta < 0
-                ? "Descendió"
-                : "Se mantuvo";
         const projected = forecasts.get(A.studentKey(latest))?.next;
         return {
           name: latest.name,
@@ -3758,12 +3759,23 @@ td {
           previous,
           lastDelta,
           totalDelta,
-          trend,
-          overall,
+          trend: scoreMovement(lastDelta, "Sin comparación"),
+          overall:
+            totalDelta == null
+              ? "Línea base"
+              : totalDelta > 0
+                ? "Mejoró"
+                : totalDelta < 0
+                  ? "Descendió"
+                  : "Se mantuvo",
           projected,
           priority: A.riskLabel(latest.score, projected),
-          rose: trials.filter((row, index) => index && row.score > trials[index - 1].score).length,
-          fell: trials.filter((row, index) => index && row.score < trials[index - 1].score).length,
+          rose: trials.filter(
+            (row, index) => index && row.score > trials[index - 1].score,
+          ).length,
+          fell: trials.filter(
+            (row, index) => index && row.score < trials[index - 1].score,
+          ).length,
         };
       })
       .sort(
@@ -3772,6 +3784,15 @@ td {
           a.course.localeCompare(b.course, "es") ||
           a.subject.localeCompare(b.subject, "es"),
       );
+  }
+
+  function renderStudents() {
+    const groups = studentDossiers();
+    if (!groups.length) {
+      $("#allStudents").innerHTML =
+        '<div class="emptyState"><b>No hay resultados cargados</b>Los análisis aparecerán después de importar archivos.</div>';
+      return;
+    }
     const roseLast = groups.filter((item) => item.lastDelta > 0).length;
     const fellLast = groups.filter((item) => item.lastDelta < 0).length;
     const improved = groups.filter((item) => item.totalDelta > 0).length;
@@ -3786,8 +3807,6 @@ td {
       priority === "Alta" ? "high" : priority === "Media" ? "medium" : "low";
     const deltaClass = (value) =>
       value > 0 ? "up" : value < 0 ? "down" : "";
-    const trialLabel = (row) =>
-      A.cleanTrialName(row.evaluationName || row.assessment, row.assessment);
     $("#allStudents").innerHTML = `<div class="studentRosterSummary">
       <article><small>ESTUDIANTES</small><b>${groups.length}</b></article>
       <article><small>SUBIERON LA ÚLTIMA PRUEBA</small><b class="up">${roseLast}</b></article>
@@ -3812,30 +3831,16 @@ td {
             .map((row, index) => {
               const previous = index ? student.trials[index - 1] : null;
               const delta = previous == null ? null : row.score - previous.score;
-              const reading =
-                delta == null
-                  ? "Línea base"
-                  : delta > 0
-                    ? "Subió"
-                    : delta < 0
-                      ? "Bajó"
-                      : "Se mantuvo";
-              return `<div class="studentTrial"><small>${escapeHtml(trialLabel(row))}</small><b>${A.nfmt(row.score)}</b><small class="${deltaClass(delta)}">${reading}${delta == null ? "" : ` ${A.deltaText(delta, "pts")}`}</small></div>`;
+              const reading = scoreMovement(delta);
+              return `<div class="studentTrial"><small>${escapeHtml(trialDisplayName(row))}</small><b>${A.nfmt(row.score)}</b><small class="${deltaClass(delta)}">${reading}${delta == null ? "" : ` ${A.deltaText(delta, "pts")}`}</small></div>`;
             })
             .join("")}</div>
           <div class="scroll"><table><thead><tr><th>Prueba</th><th>Fecha</th><th>Puntaje</th><th>Nota</th><th>Nivel</th><th>Logro</th><th>Vs. anterior</th><th>Lectura</th></tr></thead><tbody>${student.trials
             .map((row, index) => {
               const previous = index ? student.trials[index - 1] : null;
               const delta = previous == null ? null : row.score - previous.score;
-              const reading =
-                delta == null
-                  ? "Línea base"
-                  : delta > 0
-                    ? "Subió"
-                    : delta < 0
-                      ? "Bajó"
-                      : "Se mantuvo";
-              return `<tr><td><b>${escapeHtml(trialLabel(row))}</b></td><td>${row.evaluationDate ? A.formatDate(row.evaluationDate) : "—"}</td><td><b>${A.nfmt(row.score)}</b></td><td>${A.nfmt(A.grade(row.score), 1)}</td><td><span class="pill ${levelClass(row.score)}">${A.level(row.score)}</span></td><td>${row.achievement == null ? "—" : `${A.nfmt(row.achievement, 1)}%`}</td><td class="${deltaClass(delta)}">${delta == null ? "—" : A.deltaText(delta, "pts")}</td><td class="${deltaClass(delta)}">${reading}</td></tr>`;
+              const reading = scoreMovement(delta);
+              return `<tr><td><b>${escapeHtml(trialDisplayName(row))}</b></td><td>${row.evaluationDate ? A.formatDate(row.evaluationDate) : "—"}</td><td><b>${A.nfmt(row.score)}</b></td><td>${A.nfmt(A.grade(row.score), 1)}</td><td><span class="pill ${levelClass(row.score)}">${A.level(row.score)}</span></td><td>${row.achievement == null ? "—" : `${A.nfmt(row.achievement, 1)}%`}</td><td class="${deltaClass(delta)}">${delta == null ? "—" : A.deltaText(delta, "pts")}</td><td class="${deltaClass(delta)}">${reading}</td></tr>`;
             })
             .join("")}<tr><td><b>Resumen</b></td><td>${student.rose} subidas · ${student.fell} bajadas</td><td><b>${A.nfmt(student.latest.score)}</b></td><td>${A.nfmt(A.grade(student.latest.score), 1)}</td><td><span class="priority ${priorityClass(student.priority)}">${student.priority}</span></td><td>${Number.isFinite(student.projected) ? `Pronóstico ${A.nfmt(student.projected)}` : "—"}</td><td class="${deltaClass(student.totalDelta)}">${student.totalDelta == null ? "—" : A.deltaText(student.totalDelta, "pts")}</td><td class="${deltaClass(student.totalDelta)}">${student.overall}</td></tr></tbody></table></div>
         </article>`;
@@ -3950,9 +3955,6 @@ td {
           key,
           skill: currentItem?.skill || previousItem?.skill || key,
           family: currentItem?.family || previousItem?.family || "Habilidad",
-          currentValue,
-          previousValue,
-          delta,
           currentValue,
           previousValue,
           delta,
@@ -4079,7 +4081,7 @@ td {
           ? item.achievement - prior.achievement
           : null;
     });
-    const sort = $("#skillSort")?.value || "decline";
+    const sort = $("#skillSort")?.value || "name";
     const rows = [...new Set(evaluations.flatMap((item) => [...item.map.keys()]))]
       .map((key) => {
         const sample = evaluations.find((item) => item.map.has(key))?.map.get(key);
@@ -4275,7 +4277,7 @@ td {
     $("#skillBars").className = "skillTrendGrid";
     $("#skillBars").innerHTML = skills
       .map((skill) => {
-        return `<article class="skillTrendCard"><header><b>${familyBadge(skill.family)}${escapeHtml(skill.skill)}</b><small>${trials.length} pruebas</small></header>${series
+        return `<article class="skillTrendCard"><header><b>${skillHeading(skill)}</b><small>${trials.length} pruebas</small></header>${series
           .map((dataset) => {
             const values = trials.map((trial) => skillValue(dataset, skill, trial));
             return `<div class="courseSkillRow"><b style="color:${colorOf(dataset.course)}">${escapeHtml(dataset.course)}</b><div class="courseValues">${values
@@ -4301,12 +4303,12 @@ td {
           `<th>${escapeHtml(trial)}</th>${index ? `<th>Δ ${index}→${index + 1}</th>` : ""}`,
       )
       .join("");
-    $("#skillTable").innerHTML = `<table><thead><tr><th>Curso</th><th>Indicador</th>${evolutionHead}<th>Cambio total</th><th>Pronóstico</th></tr></thead><tbody>${series
+    $("#skillTable").innerHTML = `<table><thead><tr><th>Curso</th><th>Habilidad</th>${evolutionHead}<th>Cambio total</th><th>Pronóstico</th></tr></thead><tbody>${series
       .flatMap((dataset) =>
         skills.map((skill) => {
           const values = trials.map((trial) => skillValue(dataset, skill, trial));
           const forecast = A.projectRate(values);
-          return `<tr><td><b style="color:${colorOf(dataset.course)}">${escapeHtml(dataset.course)}</b></td><td>${familyBadge(skill.family)}${escapeHtml(skill.skill)}</td>${values
+          return `<tr><td><b style="color:${colorOf(dataset.course)}">${escapeHtml(dataset.course)}</b></td><td>${skillHeading(skill)}</td>${values
             .map((value, index) => {
               const previous = index ? values[index - 1] : null;
               const delta =
@@ -4338,7 +4340,7 @@ td {
           .filter((item) => Number.isFinite(item.value))
           .sort((a, b) => b.value - a.value);
         const gap = valid.length > 1 ? valid[0].value - valid.at(-1).value : null;
-        return `<tr><td>${familyBadge(skill.family)}${escapeHtml(skill.skill)}</td><td>${escapeHtml(trial)}</td>${values
+        return `<tr><td>${skillHeading(skill)}</td><td>${escapeHtml(trial)}</td>${values
           .map(
             (item) =>
               `<td>${Number.isFinite(item.value) ? `${A.nfmt(item.value, 1)}%` : "—"}</td>`,
@@ -4346,7 +4348,7 @@ td {
           .join("")}<td>${gap == null ? "—" : `${A.nfmt(gap, 1)} pp`}</td><td>${valid[0] ? escapeHtml(valid[0].course) : "—"}</td></tr>`;
       }),
     );
-    $("#skillGapTable").innerHTML = `<table><thead><tr><th>Indicador</th><th>Prueba</th>${courses
+    $("#skillGapTable").innerHTML = `<table><thead><tr><th>Habilidad</th><th>Prueba</th>${courses
       .map((course) => `<th>${escapeHtml(course)}</th>`)
       .join("")}<th>Brecha mayor-menor</th><th>Mayor logro</th></tr></thead><tbody>${gapRows.join("")}</tbody></table>`;
   }
@@ -4424,7 +4426,7 @@ td {
     $("#skillBars").innerHTML = rows
       .map(
         (row) =>
-          `<article class="skillTrendCard"><header><b>${familyBadge(row.family)}${escapeHtml(row.skill)}</b><span class="skillDelta ${row.latestDelta < -0.49 ? "down" : row.latestDelta > 0.49 ? "up" : "flat"}">${A.deltaText(row.latestDelta)}</span></header><div class="trialBars">${row.values
+          `<article class="skillTrendCard"><header><b>${skillHeading(row)}</b><span class="skillDelta ${row.latestDelta < -0.49 ? "down" : row.latestDelta > 0.49 ? "up" : "flat"}">${A.deltaText(row.latestDelta)}</span></header><div class="trialBars">${row.values
             .map(
               (item, index) =>
                 `<div class="trialBar"><b>${Number.isFinite(item.value) ? `${A.nfmt(item.value, 1)}%` : "—"}</b><em>${index ? A.deltaText(item.delta) : "Base"}</em><i style="height:${Number.isFinite(item.value) ? Math.max(2, item.value) : 0}%"></i><span>${escapeHtml(evaluations[index].label)}</span></div>`,
@@ -4469,10 +4471,10 @@ td {
           `<th>${escapeHtml(item.label)}<br><small>${item.date ? A.formatDate(item.date) : ""}</small></th>${index ? `<th>Δ ${index}→${index + 1}</th>` : ""}`,
       )
       .join("");
-    $("#skillTable").innerHTML = `<table><thead><tr><th>Indicador</th>${head}<th>Cambio total</th><th>Pronóstico</th></tr></thead><tbody>${rows
+    $("#skillTable").innerHTML = `<table><thead><tr><th>Habilidad</th>${head}<th>Cambio total</th><th>Pronóstico</th></tr></thead><tbody>${rows
       .map(
         (row) =>
-          `<tr><td>${familyBadge(row.family)}<b>${escapeHtml(row.skill)}</b></td>${row.values
+          `<tr><td><b>${skillHeading(row)}</b></td>${row.values
             .map(
               (item, index) =>
                 `<td>${Number.isFinite(item.value) ? `${A.nfmt(item.value, 1)}%` : "—"}</td>${index ? `<td class="${item.delta < 0 ? "down" : item.delta > 0 ? "up" : ""}">${A.deltaText(item.delta)}</td>` : ""}`,
@@ -5034,7 +5036,7 @@ td {
       "Por verificar en currículum vigente",
     ]);
     const skillTable = weakSkills.slice(0, 12).map((row) => [
-      `${row.family ? `${row.family}: ` : ""}${row.skill}`,
+      skillPlainName(row),
       Number.isFinite(row.previousValue) ? `${A.nfmt(row.previousValue, 1)}%` : "Sin base",
       Number.isFinite(row.currentValue) ? `${A.nfmt(row.currentValue, 1)}%` : "—",
       row.delta == null ? "Sin comparación" : A.deltaText(row.delta),
@@ -6181,7 +6183,7 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
         doc.setFontSize(12);
         doc.setTextColor(18, 45, 98);
         doc.text(
-          `${data.course} · tópicos y habilidades con los mismos gráficos del dashboard`,
+          `${data.course} · habilidades por nombre, con los mismos gráficos del dashboard`,
           14,
           34,
         );
@@ -6197,7 +6199,7 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
       doc.setFont("helvetica", "bold");
       doc.setFontSize(8);
       doc.setTextColor(18, 45, 98);
-      const title = `${row.family ? `${row.family}: ` : ""}${row.skill}`;
+      const title = skillPlainName(row);
       doc.text(doc.splitTextToSize(title, 96).slice(0, 2), x + 5, y + 8);
       doc.setFontSize(8);
       doc.setTextColor(
@@ -6217,7 +6219,7 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
 
     doc.addPage("a4", "landscape");
     headerPage("MATRIZ DEL DASHBOARD");
-    const matrixHead = ["Indicador"];
+    const matrixHead = ["Habilidad"];
     evaluations.forEach((item, index) => {
       matrixHead.push(item.label);
       if (index) matrixHead.push(`Δ ${index}→${index + 1}`);
@@ -6228,7 +6230,7 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
       head: matrixHead,
       body: rows.map((row) => {
         const cells = [
-          `${row.family ? `${row.family}: ` : ""}${row.skill}`,
+          skillPlainName(row),
         ];
         row.values.forEach((item, index) => {
           cells.push(
@@ -6326,6 +6328,219 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
     );
   }
 
+  function pdfDeltaRgb(value) {
+    if (!Number.isFinite(value) || value === 0) return [89, 99, 115];
+    return value < 0 ? [182, 64, 50] : [35, 122, 71];
+  }
+
+  function exportStudentsPdf() {
+    const groups = studentDossiers();
+    if (!groups.length) return toast("No hay resultados para exportar.");
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    const school = $("#school").value || "Establecimiento";
+    const chrome = pdfChrome(doc, "Resultados por estudiante", school);
+    const roseLast = groups.filter((item) => item.lastDelta > 0).length;
+    const fellLast = groups.filter((item) => item.lastDelta < 0).length;
+    const improved = groups.filter((item) => item.totalDelta > 0).length;
+    const headerPage = (kicker) =>
+      chrome.header(
+        `${school} · ${$("#course").value} · ${$("#subject").value}`,
+        kicker,
+      );
+    const drawFile = (student, y) => {
+      const h = 78;
+      doc.setDrawColor(220, 229, 239);
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(14, y, 268, h, 3, 3, "FD");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.setTextColor(18, 45, 98);
+      doc.text(String(student.name || ""), 19, y + 8);
+      doc.setTextColor(...pdfDeltaRgb(student.lastDelta));
+      doc.setFontSize(9);
+      doc.text(
+        `${student.trend}${student.lastDelta == null ? "" : ` ${A.deltaText(student.lastDelta, "pts")}`}`,
+        276,
+        y + 8,
+        { align: "right" },
+      );
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7);
+      doc.setTextColor(83, 91, 108);
+      doc.text(
+        `${student.course} · ${student.subject} · ${student.assessment} · ${student.trials.length} prueba${student.trials.length === 1 ? "" : "s"} · ${student.overall}${student.totalDelta == null ? "" : ` ${A.deltaText(student.totalDelta, "pts")}`}`,
+        19,
+        y + 14,
+      );
+      const chipW = Math.min(42, 250 / Math.max(1, student.trials.length));
+      student.trials.forEach((row, index) => {
+        const previous = index ? student.trials[index - 1] : null;
+        const delta = previous == null ? null : row.score - previous.score;
+        const cx = 19 + index * (chipW + 2);
+        doc.setFillColor(244, 247, 251);
+        doc.roundedRect(cx, y + 18, chipW, 14, 1.5, 1.5, "F");
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(5.2);
+        doc.setTextColor(90, 99, 115);
+        doc.text(trialDisplayName(row), cx + chipW / 2, y + 22, {
+          align: "center",
+          maxWidth: chipW - 2,
+        });
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8);
+        doc.setTextColor(18, 45, 98);
+        doc.text(A.nfmt(row.score), cx + chipW / 2, y + 27, { align: "center" });
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(5);
+        doc.setTextColor(...pdfDeltaRgb(delta));
+        doc.text(
+          `${scoreMovement(delta)}${delta == null ? "" : ` ${A.deltaText(delta, "pts")}`}`,
+          cx + chipW / 2,
+          y + 31,
+          { align: "center", maxWidth: chipW - 2 },
+        );
+      });
+      const colW = [70, 28, 22, 18, 28, 22, 32, 32];
+      const headers = [
+        "Prueba",
+        "Fecha",
+        "Puntaje",
+        "Nota",
+        "Nivel",
+        "Logro",
+        "Vs. anterior",
+        "Lectura",
+      ];
+      let hx = 19;
+      const tableY = y + 36;
+      doc.setFillColor(18, 45, 98);
+      doc.rect(19, tableY, 258, 7, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(6);
+      doc.setTextColor(255, 255, 255);
+      headers.forEach((label, i) => {
+        doc.text(label, hx + 1, tableY + 4.8);
+        hx += colW[i];
+      });
+      const lineH = 6.2;
+      const tableRows = student.trials.map((row, index) => {
+        const previous = index ? student.trials[index - 1] : null;
+        const delta = previous == null ? null : row.score - previous.score;
+        return {
+          cells: [
+            trialDisplayName(row),
+            row.evaluationDate ? A.formatDate(row.evaluationDate) : "—",
+            A.nfmt(row.score),
+            A.nfmt(A.grade(row.score), 1),
+            A.level(row.score),
+            row.achievement == null ? "—" : `${A.nfmt(row.achievement, 1)}%`,
+            delta == null ? "—" : A.deltaText(delta, "pts"),
+            scoreMovement(delta),
+          ],
+          delta,
+        };
+      });
+      tableRows.push({
+        cells: [
+          "Resumen",
+          `${student.rose} subidas · ${student.fell} bajadas`,
+          A.nfmt(student.latest.score),
+          A.nfmt(A.grade(student.latest.score), 1),
+          student.priority,
+          Number.isFinite(student.projected)
+            ? `Pron. ${A.nfmt(student.projected)}`
+            : "—",
+          student.totalDelta == null
+            ? "—"
+            : A.deltaText(student.totalDelta, "pts"),
+          student.overall,
+        ],
+        delta: student.totalDelta,
+        summary: true,
+      });
+      tableRows.slice(0, 5).forEach((row, index) => {
+        const ry = tableY + 7 + index * lineH;
+        if (ry > y + h - 5) return;
+        doc.setFillColor(
+          index % 2 ? 248 : 255,
+          index % 2 ? 250 : 255,
+          index % 2 ? 252 : 255,
+        );
+        doc.rect(19, ry, 258, lineH, "F");
+        let cx = 19;
+        doc.setFont("helvetica", row.summary ? "bold" : "normal");
+        doc.setFontSize(6.2);
+        row.cells.forEach((cell, i) => {
+          doc.setTextColor(...(i >= 6 ? pdfDeltaRgb(row.delta) : [28, 35, 51]));
+          doc.text(String(cell), cx + 1, ry + 4.3, { maxWidth: colW[i] - 2 });
+          cx += colW[i];
+        });
+      });
+      return y + h + 4;
+    };
+    headerPage("ANÁLISIS INDIVIDUAL");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(16);
+    doc.setTextColor(18, 45, 98);
+    doc.text("Resultados por estudiante", 14, 36);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(83, 91, 108);
+    doc.text(
+      "Cada alumno con sus puntajes por prueba, si subió o bajó y la mejora respecto del primer ensayo.",
+      14,
+      42,
+    );
+    pdfKpiGrid(
+      doc,
+      [
+        {
+          label: "Estudiantes",
+          value: String(groups.length),
+          hint: `${$("#course").value} · ${$("#subject").value}`,
+          color: [47, 107, 255],
+        },
+        {
+          label: "Subieron la última prueba",
+          value: String(roseLast),
+          hint: "Vs. medición anterior",
+          color: [35, 122, 71],
+        },
+        {
+          label: "Bajaron la última prueba",
+          value: String(fellLast),
+          hint: "Vs. medición anterior",
+          color: [232, 95, 75],
+        },
+        {
+          label: "Mejoraron desde el primero",
+          value: String(improved),
+          hint: "Cambio total de la serie",
+          color: [118, 87, 200],
+        },
+      ],
+      46,
+      4,
+    );
+    let y = 80;
+    groups.forEach((student) => {
+      if (y > 118) {
+        doc.addPage("a4", "landscape");
+        headerPage("ANÁLISIS INDIVIDUAL");
+        y = 32;
+      }
+      y = drawFile(student, y);
+    });
+    chrome.addFooters();
+    doc.save(
+      `Estudiantes_${assessment}_${$("#course").value}_${$("#subject").value}.pdf`.replace(
+        /[^a-z0-9áéíóúñü°_-]+/gi,
+        "_",
+      ),
+    );
+  }
+
   function exportPdfV2() {
     const rows = current();
     if (!rows.length) return toast("No hay datos para exportar.");
@@ -6396,14 +6611,36 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
           color: [118, 87, 200],
         },
         {
+          label: "Ritmo por ensayo",
+          value:
+            forecast.scoreForecast.samples < 2
+              ? "—"
+              : A.deltaText(forecast.scoreForecast.slope, "pts"),
+          hint:
+            forecast.scoreForecast.slope > 0.5
+              ? "Trayectoria de alza"
+              : forecast.scoreForecast.slope < -0.5
+                ? "Trayectoria de baja"
+                : "Trayectoria estable",
+          color: [47, 107, 255],
+        },
+        {
+          label: "Proyección sobre 230",
+          value: Number.isFinite(forecast.passForecast.next)
+            ? `${A.nfmt(forecast.passForecast.next)}%`
+            : "—",
+          hint: `${forecast.projectedRisk} de ${forecast.studentCount} seguirían bajo 230`,
+          color: [143, 207, 63],
+        },
+        {
           label: "Riesgo proyectado",
           value: String(forecast.projectedRisk),
-          hint: "Seguirían bajo 230",
+          hint: "Estudiantes que seguirían bajo 230",
           color: [232, 95, 75],
         },
       ],
-      48,
-      3,
+      46,
+      4,
     );
     const bands = [
       ["150–199", rows.filter((row) => row.score < 200).length, [239, 107, 85]],
@@ -6430,15 +6667,48 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
       {
         x: 14,
         y: 112,
-        w: 120,
-        h: 78,
+        w: 130,
+        h: 72,
         min: 0,
         max: Math.max(1, ...bands.map((band) => band[1])),
         eyebrow: "Distribución de puntajes",
         title: "Radiografía del curso",
       },
     );
-    const timeline = progress.map((item, index) => ({
+    const riskCount = rows.length - passCount;
+    let aiText = $("#aiSummary")?.innerText?.trim() || "";
+    if (/aquí|generar|Carga datos/i.test(aiText)) aiText = "";
+    doc.setDrawColor(220, 229, 239);
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(152, 112, 130, 72, 3, 3, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7);
+    doc.setTextColor(47, 107, 255);
+    doc.text("ANÁLISIS PEDAGÓGICO", 157, 120);
+    doc.setFontSize(11);
+    doc.setTextColor(18, 45, 98);
+    doc.text("¿Dónde reforzar primero?", 157, 128);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(35, 43, 58);
+    const pedagogy = [
+      `${riskCount} estudiantes bajo la meta`,
+      `⚠️ ${bands[0][1]} estudiantes bajo 200 puntos requieren prioridad.`,
+      aiText ||
+        "Plan local a partir de habilidades, promedios y el pronóstico del siguiente ensayo.",
+    ];
+    let py = 136;
+    pedagogy.forEach((block) => {
+      doc.splitTextToSize(block, 120).forEach((line) => {
+        if (py > 178) return;
+        doc.text(line, 157, py);
+        py += 4.4;
+      });
+    });
+
+    doc.addPage("a4", "landscape");
+    headerPage("PRONÓSTICO CON DATOS REALES");
+    const forecastBars = progress.map((item, index) => ({
       value: item.avg,
       label: `${item.name}\n${item.date ? A.formatDate(item.date) : ""}`,
       deltaText: index
@@ -6447,36 +6717,77 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
       rgb: [47, 107, 255],
     }));
     if (Number.isFinite(forecast.scoreForecast.next))
-      timeline.push({
+      forecastBars.push({
         value: forecast.scoreForecast.next,
         label: "Próximo ensayo\nProyección",
         deltaText: A.deltaText(forecast.scoreForecast.slope, "pts"),
         rgb: [118, 87, 200],
       });
-    pdfMetricBars(doc, timeline, {
-      x: 148,
-      y: 112,
-      w: 134,
+    pdfMetricBars(doc, forecastBars, {
+      x: 14,
+      y: 34,
+      w: 268,
       h: 78,
       min: 150,
-      max: 350,
-      eyebrow: "Avance entre ensayos",
-      title: "Evolución y pronóstico",
+      max: Math.max(
+        350,
+        forecast.scoreForecast.next || 0,
+        ...progress.map((item) => item.avg || 0),
+      ),
+      eyebrow: "Pronóstico con datos reales",
+      title: `Proyección · ${$("#course").value} · ${$("#subject").value}`,
     });
+    const weak = (forecast.skillForecasts || [])
+      .filter((item) => Number.isFinite(item.forecast.next))
+      .slice(0, 5);
+    if (weak.length) {
+      pdfTable(doc, {
+        startY: 120,
+        head: ["Habilidad", "Logro actual", "Cambio", "Pronóstico"],
+        body: weak.map((item) => [
+          skillPlainName(item),
+          Number.isFinite(item.current) ? `${A.nfmt(item.current, 1)}%` : "—",
+          A.deltaText(item.delta),
+          `${A.nfmt(item.forecast.next, 1)}%`,
+        ]),
+        didDrawPage: () => headerPage("PRONÓSTICO CON DATOS REALES"),
+      });
+    }
 
     doc.addPage("a4", "landscape");
-    headerPage("ANÁLISIS INDIVIDUAL");
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(13);
-    doc.setTextColor(18, 45, 98);
-    doc.text(`Resultados por estudiante · ${rows.length} registros`, 14, 34);
+    headerPage("AVANCE ENTRE ENSAYOS");
+    pdfMetricBars(
+      doc,
+      progress.map((item, index) => ({
+        value: item.avg,
+        label: `${item.name}\n${item.date ? A.formatDate(item.date) : ""}`,
+        deltaText: index
+          ? A.deltaText(item.avg - progress[index - 1].avg, "pts")
+          : "Base",
+        rgb: [47, 107, 255],
+      })),
+      {
+        x: 14,
+        y: 34,
+        w: 268,
+        h: 90,
+        min: 150,
+        max: Math.max(350, ...progress.map((item) => item.avg || 0)),
+        eyebrow: "Avance entre ensayos",
+        title: `${assessment === "Todos" ? "SIMCE y PAES" : assessment} · ${$("#course").value} · ${$("#subject").value}`,
+      },
+    );
+
+    doc.addPage("a4", "landscape");
+    headerPage("DETALLE DE RESULTADOS");
+    const attention = [...rows].sort((a, b) => a.score - b.score).slice(0, 8);
     pdfTable(doc, {
-      startY: 38,
+      startY: 34,
       head: [
         "Curso",
         "Estudiante",
         "Área",
-        "Prueba",
+        "Prueba / habilidad",
         "Logro",
         "Puntaje",
         "Nota",
@@ -6485,127 +6796,29 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
         "Nivel",
         "Prioridad",
       ],
-      body: [...rows]
-        .sort((a, b) => a.score - b.score)
-        .map((row) => {
-          const projected = forecasts.get(A.studentKey(row))?.next;
-          const delta = row.previous == null ? null : row.score - row.previous;
-          return [
-            row.course,
-            row.name,
-            row.subject,
-            row.evaluationName || row.assessment,
-            row.achievement == null ? "—" : `${A.nfmt(row.achievement, 1)}%`,
-            A.nfmt(row.score),
-            A.nfmt(A.grade(row.score), 1),
-            delta == null ? "—" : `${delta > 0 ? "+" : ""}${A.nfmt(delta)}`,
-            Number.isFinite(projected) ? A.nfmt(projected) : "—",
-            A.level(row.score),
-            A.riskLabel(row.score, projected),
-          ];
-        }),
+      body: attention.map((row) => {
+        const projected = forecasts.get(A.studentKey(row))?.next;
+        const delta = row.previous == null ? null : row.score - row.previous;
+        return [
+          row.course,
+          row.name,
+          row.subject,
+          row.evaluationName || row.assessment,
+          row.achievement == null ? "—" : `${A.nfmt(row.achievement, 1)}%`,
+          A.nfmt(row.score),
+          A.nfmt(A.grade(row.score), 1),
+          delta == null ? "—" : `${delta > 0 ? "+" : ""}${A.nfmt(delta)}`,
+          Number.isFinite(projected) ? A.nfmt(projected) : "—",
+          A.level(row.score),
+          A.riskLabel(row.score, projected),
+        ];
+      }),
       fontSize: 7,
-      didDrawPage: () => headerPage("ANÁLISIS INDIVIDUAL"),
+      didDrawPage: () => headerPage("DETALLE DE RESULTADOS"),
     });
-
-    const skillComparison = skillComparisonData();
-    if (skillComparison.rows.length) {
-      doc.addPage("a4", "landscape");
-      headerPage("INFORME DE HABILIDADES");
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(13);
-      doc.text("Avance de habilidades entre ensayos", 14, 34);
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(8);
-      doc.setTextColor(83, 91, 108);
-      doc.text(
-        `${skillComparison.previous?.label || "Sin ensayo anterior"}  vs.  ${skillComparison.current?.label || "Ensayo actual"}`,
-        14,
-        40,
-      );
-      pdfMetricBars(
-        doc,
-        skillComparison.rows.map((row) => ({
-          value: row.currentValue,
-          label: row.skill,
-          deltaText: A.deltaText(row.delta),
-          rgb: row.delta < -0.49 ? [232, 95, 75] : [47, 107, 255],
-        })),
-        {
-          x: 14,
-          y: 46,
-          w: 268,
-          h: 62,
-          min: 0,
-          max: 100,
-          suffix: "%",
-          eyebrow: "Logro actual por habilidad",
-          title: "Porcentaje de logro y variación",
-        },
-      );
-      pdfTable(doc, {
-        startY: 116,
-        head: [
-          "Habilidad",
-          "Ensayo anterior",
-          "Ensayo actual",
-          "Variación",
-          "Pronóstico",
-          "Lectura pedagógica",
-        ],
-        body: skillComparison.rows.map((row) => {
-          const series = [
-            row.previousValue,
-            row.currentValue,
-          ].filter(Number.isFinite);
-          const next = A.projectRate(series).next;
-          return [
-            `${row.family ? `${row.family}: ` : ""}${row.skill}`,
-            Number.isFinite(row.previousValue)
-              ? `${A.nfmt(row.previousValue, 1)}%`
-              : "Sin base",
-            `${A.nfmt(row.currentValue, 1)}%`,
-            A.deltaText(row.delta),
-            Number.isFinite(next) ? `${A.nfmt(next, 1)}%` : "—",
-            row.delta == null
-              ? "Primer registro comparable"
-              : row.delta < -0.49
-                ? `Descendió ${A.nfmt(Math.abs(row.delta), 1)} pp; requiere refuerzo`
-                : row.delta > 0.49
-                  ? `Mejoró ${A.nfmt(row.delta, 1)} pp`
-                  : "Se mantuvo estable",
-          ];
-        }),
-        didDrawPage: () => headerPage("INFORME DE HABILIDADES"),
-      });
-    }
-
-    const aiText = $("#aiSummary")?.innerText?.trim();
-    if (aiText && !/aquí|generar|Carga datos/i.test(aiText)) {
-      doc.addPage("a4", "landscape");
-      headerPage("ANÁLISIS PEDAGÓGICO");
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(14);
-      doc.setTextColor(18, 45, 98);
-      doc.text("Síntesis del plan de mejora", 14, 36);
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(10);
-      doc.setTextColor(35, 43, 58);
-      const lines = doc.splitTextToSize(aiText, 268);
-      let y = 46;
-      lines.forEach((line) => {
-        if (y > 190) {
-          doc.addPage("a4", "landscape");
-          headerPage("ANÁLISIS PEDAGÓGICO");
-          y = 34;
-        }
-        doc.text(line, 14, y);
-        y += 5;
-      });
-    }
     chrome.addFooters();
     doc.save(
-      `Informe_${assessment}_${$("#course").value}_${$("#evaluation").value}.pdf`.replace(
+      `Dashboard_${assessment}_${$("#course").value}_${$("#evaluation").value}.pdf`.replace(
         /[^a-z0-9áéíóúñü°_-]+/gi,
         "_",
       ),
@@ -6672,7 +6885,11 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
     doc.setFont("helvetica", "bold");
     doc.setFontSize(16);
     doc.setTextColor(18, 45, 98);
-    doc.text("Promedio, aprobación y pronóstico por curso", 14, 36);
+    doc.text("Comparar cursos y pruebas", 14, 36);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(83, 91, 108);
+    doc.text("Contrasta promedios, aprobación, pronóstico y desempeño por asignatura.", 14, 42);
     pdfMetricBars(
       doc,
       groups.map((item) => ({
@@ -6685,37 +6902,40 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
       })),
       {
         x: 14,
-        y: 44,
+        y: 48,
         w: 268,
-        h: 70,
+        h: 64,
         min: 150,
         max: Math.max(350, ...groups.map((item) => item.avg || 0)),
         eyebrow: "Promedio por curso",
-        title: `${$("#compareAssessment").value} · ${$("#compareSubject").value}`,
+        title: `${$("#compareAssessment").value} · ${$("#compareSubject").value} · ${$("#compareEvaluation").value}`,
       },
     );
     groups.forEach((item, index) => {
       const x = 14 + (index % 4) * 68;
-      const y = 122 + Math.floor(index / 4) * 36;
+      const y = 120 + Math.floor(index / 4) * 40;
       const rgb = hexRgb(A.colorOf(item.course));
       doc.setFillColor(255, 255, 255);
       doc.setDrawColor(220, 229, 239);
-      doc.roundedRect(x, y, 64, 32, 2, 2, "FD");
+      doc.roundedRect(x, y, 64, 36, 2, 2, "FD");
       doc.setFillColor(...rgb);
       doc.rect(x, y, 64, 2.2, "F");
       doc.setFont("helvetica", "bold");
       doc.setFontSize(8);
       doc.setTextColor(18, 45, 98);
       doc.text(item.course, x + 4, y + 10, { maxWidth: 56 });
-      doc.setFontSize(14);
-      doc.text(A.nfmt(item.avg), x + 4, y + 20);
+      doc.setFontSize(13);
+      doc.text(A.nfmt(item.avg), x + 4, y + 19);
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(6.5);
+      doc.setFontSize(6.2);
       doc.setTextColor(112, 129, 148);
+      doc.text(`Promedio · Nota ${A.nfmt(A.grade(item.avg), 1)}`, x + 4, y + 25, {
+        maxWidth: 56,
+      });
       doc.text(
         `${A.nfmt(item.pass)}% sobre 230 · pron. ${Number.isFinite(item.forecast.next) ? A.nfmt(item.forecast.next) : "—"}`,
         x + 4,
-        y + 27,
+        y + 31,
         { maxWidth: 56 },
       );
     });
@@ -6944,7 +7164,8 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
     $("#runAI").onclick = runAI;
     $("#rerun").onclick = runAI;
     $("#exportXlsx").onclick = exportXlsx;
-    $("#exportPdf").onclick = exportPdfV2;
+    $("#exportPdf").onclick = exportStudentsPdf;
+    $("#exportDashboardPdf").onclick = exportPdfV2;
     $("#exportCompareXlsx").onclick = exportCompareXlsx;
     $("#exportComparePdf").onclick = exportComparePdf;
     $("#exportSkillXlsx").onclick = exportSkillReportXlsx;
