@@ -1800,11 +1800,11 @@ td {
               </label>
               <label>Indicador UMáximo
                 <select id="skillFamily">
-                  <option value="informe">Como el informe (tópicos y habilidades)</option>
+                  <option value="Todos">Todos los indicadores</option>
                   <option value="Habilidad">Solo habilidades</option>
+                  <option value="informe">Tópicos y habilidades (informe)</option>
                   <option value="Tópico">Solo tópicos / contenidos</option>
                   <option value="Contenido">Solo contenidos</option>
-                  <option value="Todos">Todos los indicadores</option>
                 </select>
               </label>
               <label>Ordenar gráfico
@@ -2145,6 +2145,20 @@ td {
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
+  const SKILL_ALIASES = [
+    [/resolver/i, "Resolver problemas"],
+    [/modelar|modelamiento/i, "Modelar"],
+    [/representar/i, "Representar"],
+    [/argumentar|comunicar/i, "Argumentar y comunicar"],
+    [/localizar/i, "Localizar información"],
+    [/interpretar|relacionar/i, "Interpretar y relacionar"],
+    [/reflexionar/i, "Reflexionar"],
+    [/evaluar\s+y\s+comunicar/i, "Evaluar y comunicar"],
+    [/evaluar/i, "Evaluar"],
+    [/analizar evidencia/i, "Analizar evidencia"],
+    [/investigar/i, "Investigar"],
+  ];
+
   const SKILL_TAIL_PATTERNS = [
     [/argumentar\s+y\s+comunicar/i, "Argumentar y comunicar"],
     [/interpretar\s+y\s+relacionar/i, "Interpretar y relacionar"],
@@ -2367,6 +2381,9 @@ td {
   function canonicalSkill(text) {
     const value = compactText(text);
     if (!value) return "";
+    for (const [pattern, label] of SKILL_ALIASES) {
+      if (pattern.test(value)) return label;
+    }
     return skillFromActivityTail(value);
   }
 
@@ -2890,7 +2907,8 @@ td {
   };
   eq(A.canonicalSkill("Resolver problemas matemáticos"), "Resolver problemas", "canonicalSkill resolver");
   eq(A.canonicalSkill("Modelamiento matemático"), "Modelar", "canonicalSkill modelar");
-  eq(A.canonicalSkill("Tema libre"), "", "canonicalSkill vacío");
+  eq(A.canonicalSkill("Resolver"), "Resolver problemas", "canonicalSkill resolver suelto");
+  eq(A.canonicalSkill("Reflexionar y evaluar"), "Reflexionar", "canonicalSkill no fusiona evaluar");
   eq(A.canonicalSkill("Reflexionar"), "Reflexionar", "canonicalSkill reflexionar UMáximo");
   eq(A.canonicalSkill("Interpretar y relacionar"), "Interpretar y relacionar", "canonicalSkill interpretar");
   eq(A.canonicalSkill("Argumentar y comunicar"), "Argumentar y comunicar", "canonicalSkill argumentar");
@@ -3054,7 +3072,7 @@ td {
 
   function familyVisible(row, pool, mode) {
     const family = indicatorFamily(row);
-    const selected = mode || $("#skillFamily")?.value || "informe";
+    const selected = mode || $("#skillFamily")?.value || "Todos";
     if (selected === "Todos") return true;
     if (
       selected === "Habilidad" ||
@@ -3137,7 +3155,7 @@ td {
         ? rows.filter(A.isEligibleTrial).map((row) => ({
             ...row,
             family: row.family || "Habilidad",
-            skill: A.displayIndicatorName(row) || row.skill,
+            skill: row.skill,
           }))
         : [];
     } catch {
@@ -4100,18 +4118,17 @@ td {
 
   function renderSkills() {
     const multi = skillMultiCourseData();
-    if (
-      $("#skillCourse")?.value === "Todos los cursos del nivel" &&
-      multi.series.length > 1
-    ) {
+    const selectedCourse = $("#skillCourse")?.value;
+    if (selectedCourse === "Todos los cursos del nivel" && multi.series.length > 1) {
       renderSkillsMulti(multi);
       return;
     }
     const data =
-      $("#skillCourse")?.value === "Todos los cursos del nivel" &&
-      multi.series.length === 1
+      selectedCourse === "Todos los cursos del nivel" && multi.series.length === 1
         ? multi.series[0]
-        : skillLongitudinalData();
+        : selectedCourse === "Todos los cursos del nivel"
+          ? { course: selectedCourse, rows: [], evaluations: [], first: null, latest: null }
+          : skillLongitudinalData();
     const { rows, evaluations, first, latest } = data;
     $("#skillTitle").textContent = latest
       ? `${latest.type} · ${$("#skillCourse").value} · ${$("#skillSubject").value} · ${evaluations.length} ensayo${evaluations.length === 1 ? "" : "s"}`
@@ -4121,7 +4138,7 @@ td {
       : "";
     if (!rows.length) {
       $("#skillBars").innerHTML =
-        '<div class="emptyState"><b>Sin datos del informe UMáximo</b>Carga el PDF grupal original. Se leerán tópicos, contenidos y habilidades tal como aparecen en UMáximo.</div>';
+        '<div class="emptyState"><b>Sin datos de habilidades</b>Carga informes grupales de ensayos SIMCE o PAES que incluyan habilidad y porcentaje de logro.</div>';
       $("#skillTable").innerHTML = "";
       $("#skillAlert").innerHTML =
         "<small>MAYOR DESCENSO</small><strong>Sin comparación</strong><p>Se requieren indicadores de habilidades del curso.</p>";
@@ -4502,10 +4519,10 @@ td {
         });
       items
         .filter(
-          (item) => item.x >= 32 && item.x <= 80 && /^\d{1,3}%$/.test(item.text),
+          (item) => item.x >= 32 && item.x <= 70 && /^\d{1,3}%$/.test(item.text),
         )
         .forEach((achievementItem) => {
-          const skillText = lookup(achievementItem.y, 470, 2000, 16)
+          const skillText = lookup(achievementItem.y, 520, 2000, 9)
             .map((item) => item.text)
             .join(" ");
           const skill = A.canonicalSkill(skillText);
@@ -4526,7 +4543,19 @@ td {
           });
         });
     });
-    const fromReport = (umaximo.indicators || []).map((row) => ({
+    const coordSkills = [...new Set(skillRows.map((row) => row.skill))].map(
+      (skill) => {
+        const rows = skillRows.filter((row) => row.skill === skill);
+        return {
+          ...rows[0],
+          family: "Habilidad",
+          achievement:
+            rows.reduce((sum, row) => sum + row.achievement, 0) / rows.length,
+          itemCount: rows.length,
+        };
+      },
+    );
+    const toSkillRow = (row) => ({
       course,
       subject,
       assessment: evaluation,
@@ -4540,18 +4569,15 @@ td {
       groupAchievement,
       source: file.name,
       importedAt: new Date().toISOString(),
-    }));
-    const skills = fromReport.length
-      ? fromReport
-      : [...new Set(skillRows.map((row) => row.skill))].map((skill) => {
-          const rows = skillRows.filter((row) => row.skill === skill);
-          return {
-            ...rows[0],
-            achievement:
-              rows.reduce((sum, row) => sum + row.achievement, 0) / rows.length,
-            itemCount: rows.length,
-          };
-        });
+    });
+    const umaximoSkills = (umaximo.skills || []).map(toSkillRow);
+    const umaximoTopics = [...(umaximo.topics || []), ...(umaximo.contents || [])].map(
+      toSkillRow,
+    );
+    const skills = [
+      ...(coordSkills.length ? coordSkills : umaximoSkills),
+      ...umaximoTopics,
+    ];
     return { students: out, skills };
   }
 
