@@ -480,6 +480,114 @@ td {
   color: #34724e;
 }
 
+#allStudents .studentRosterSummary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+#allStudents .studentRosterSummary article {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+#allStudents .studentRosterSummary small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+#allStudents .studentRosterSummary b {
+  display: block;
+  margin-top: 4px;
+  color: var(--navy);
+  font-size: 22px;
+}
+
+#allStudents .studentFiles {
+  display: grid;
+  gap: 12px;
+}
+
+#allStudents .studentFile {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 16px 8px;
+  box-shadow: var(--shadow);
+}
+
+#allStudents .studentFile > header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: start;
+  margin-bottom: 10px;
+}
+
+#allStudents .studentFile > header b {
+  display: block;
+  color: var(--navy);
+  font-size: 16px;
+}
+
+#allStudents .studentFile > header span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#allStudents .studentTrend {
+  text-align: right;
+}
+
+#allStudents .studentTrend strong {
+  display: block;
+  font-size: 18px;
+}
+
+#allStudents .studentTrials {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 0 10px;
+}
+
+#allStudents .studentTrial {
+  min-width: 92px;
+  flex: 1;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 9px;
+  background: #f7f9fd;
+}
+
+#allStudents .studentTrial small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+#allStudents .studentTrial b {
+  display: block;
+  margin: 3px 0 2px;
+  color: var(--navy);
+  font-size: 18px;
+}
+
+@media (max-width: 900px) {
+  #allStudents .studentRosterSummary {
+    grid-template-columns: 1fr 1fr;
+  }
+  #allStudents .studentFile > header {
+    flex-direction: column;
+  }
+}
+
 .up {
   color: #3d8b4f;
   font-weight: 800;
@@ -1892,7 +2000,10 @@ td {
               <div>
                 <div class="eyebrow">ANÁLISIS INDIVIDUAL</div>
                 <h1>Resultados por estudiante</h1>
-                <p>Puntaje, nota, evolución, nivel, prioridad y proyección.</p>
+                <p>
+                  Cada alumno con sus puntajes por prueba, si subió o bajó y la
+                  mejora respecto del primer ensayo.
+                </p>
               </div>
               <div class="exportRow">
                 <button class="secondary" id="exportXlsx">Descargar Excel</button>
@@ -3602,10 +3713,134 @@ td {
   }
 
   function renderStudents() {
-    const rows = [...current()].sort((a, b) => a.score - b.score);
-    $("#allStudents").innerHTML = rows.length
-      ? studentTable(rows, `${rows.length} estudiantes`)
-      : '<div class="emptyState"><b>No hay resultados cargados</b>Los análisis aparecerán después de importar archivos.</div>';
+    const rows = progressRows();
+    if (!rows.length) {
+      $("#allStudents").innerHTML =
+        '<div class="emptyState"><b>No hay resultados cargados</b>Los análisis aparecerán después de importar archivos.</div>';
+      return;
+    }
+    const forecasts = studentForecastMap(rows);
+    const groups = [...A.groupBy(rows, A.studentKey).entries()]
+      .map(([, items]) => {
+        const trials = items.slice().sort(A.compareTrials);
+        const first = trials[0];
+        const latest = trials.at(-1);
+        const previous = trials.length > 1 ? trials.at(-2) : null;
+        const lastDelta =
+          previous == null ? null : latest.score - previous.score;
+        const totalDelta =
+          trials.length > 1 ? latest.score - first.score : null;
+        const trend =
+          lastDelta == null
+            ? "Sin comparación"
+            : lastDelta > 0
+              ? "Subió"
+              : lastDelta < 0
+                ? "Bajó"
+                : "Se mantuvo";
+        const overall =
+          totalDelta == null
+            ? "Línea base"
+            : totalDelta > 0
+              ? "Mejoró"
+              : totalDelta < 0
+                ? "Descendió"
+                : "Se mantuvo";
+        const projected = forecasts.get(A.studentKey(latest))?.next;
+        return {
+          name: latest.name,
+          course: latest.course,
+          subject: latest.subject,
+          assessment: latest.assessment,
+          trials,
+          first,
+          latest,
+          previous,
+          lastDelta,
+          totalDelta,
+          trend,
+          overall,
+          projected,
+          priority: A.riskLabel(latest.score, projected),
+          rose: trials.filter((row, index) => index && row.score > trials[index - 1].score).length,
+          fell: trials.filter((row, index) => index && row.score < trials[index - 1].score).length,
+        };
+      })
+      .sort(
+        (a, b) =>
+          a.name.localeCompare(b.name, "es") ||
+          a.course.localeCompare(b.course, "es") ||
+          a.subject.localeCompare(b.subject, "es"),
+      );
+    const roseLast = groups.filter((item) => item.lastDelta > 0).length;
+    const fellLast = groups.filter((item) => item.lastDelta < 0).length;
+    const improved = groups.filter((item) => item.totalDelta > 0).length;
+    const levelClass = (score) =>
+      ({
+        Avanzado: "advanced",
+        Adecuado: "adequate",
+        Elemental: "elemental",
+        Insuficiente: "insufficient",
+      })[A.level(score)];
+    const priorityClass = (priority) =>
+      priority === "Alta" ? "high" : priority === "Media" ? "medium" : "low";
+    const deltaClass = (value) =>
+      value > 0 ? "up" : value < 0 ? "down" : "";
+    const trialLabel = (row) =>
+      A.cleanTrialName(row.evaluationName || row.assessment, row.assessment);
+    $("#allStudents").innerHTML = `<div class="studentRosterSummary">
+      <article><small>ESTUDIANTES</small><b>${groups.length}</b></article>
+      <article><small>SUBIERON LA ÚLTIMA PRUEBA</small><b class="up">${roseLast}</b></article>
+      <article><small>BAJARON LA ÚLTIMA PRUEBA</small><b class="down">${fellLast}</b></article>
+      <article><small>MEJORARON DESDE EL PRIMERO</small><b>${improved}</b></article>
+    </div>
+    <div class="studentFiles">${groups
+      .map((student) => {
+        const trendClass = deltaClass(student.lastDelta);
+        return `<article class="studentFile">
+          <header>
+            <div>
+              <b>${escapeHtml(student.name)}</b>
+              <span>${escapeHtml(student.course)} · ${escapeHtml(student.subject)} · ${escapeHtml(student.assessment)} · ${student.trials.length} prueba${student.trials.length === 1 ? "" : "s"}</span>
+            </div>
+            <div class="studentTrend">
+              <strong class="${trendClass}">${student.trend}${student.lastDelta == null ? "" : ` ${A.deltaText(student.lastDelta, "pts")}`}</strong>
+              <span>${student.overall}${student.totalDelta == null ? "" : ` · ${A.deltaText(student.totalDelta, "pts")} en total`}</span>
+            </div>
+          </header>
+          <div class="studentTrials">${student.trials
+            .map((row, index) => {
+              const previous = index ? student.trials[index - 1] : null;
+              const delta = previous == null ? null : row.score - previous.score;
+              const reading =
+                delta == null
+                  ? "Línea base"
+                  : delta > 0
+                    ? "Subió"
+                    : delta < 0
+                      ? "Bajó"
+                      : "Se mantuvo";
+              return `<div class="studentTrial"><small>${escapeHtml(trialLabel(row))}</small><b>${A.nfmt(row.score)}</b><small class="${deltaClass(delta)}">${reading}${delta == null ? "" : ` ${A.deltaText(delta, "pts")}`}</small></div>`;
+            })
+            .join("")}</div>
+          <div class="scroll"><table><thead><tr><th>Prueba</th><th>Fecha</th><th>Puntaje</th><th>Nota</th><th>Nivel</th><th>Logro</th><th>Vs. anterior</th><th>Lectura</th></tr></thead><tbody>${student.trials
+            .map((row, index) => {
+              const previous = index ? student.trials[index - 1] : null;
+              const delta = previous == null ? null : row.score - previous.score;
+              const reading =
+                delta == null
+                  ? "Línea base"
+                  : delta > 0
+                    ? "Subió"
+                    : delta < 0
+                      ? "Bajó"
+                      : "Se mantuvo";
+              return `<tr><td><b>${escapeHtml(trialLabel(row))}</b></td><td>${row.evaluationDate ? A.formatDate(row.evaluationDate) : "—"}</td><td><b>${A.nfmt(row.score)}</b></td><td>${A.nfmt(A.grade(row.score), 1)}</td><td><span class="pill ${levelClass(row.score)}">${A.level(row.score)}</span></td><td>${row.achievement == null ? "—" : `${A.nfmt(row.achievement, 1)}%`}</td><td class="${deltaClass(delta)}">${delta == null ? "—" : A.deltaText(delta, "pts")}</td><td class="${deltaClass(delta)}">${reading}</td></tr>`;
+            })
+            .join("")}<tr><td><b>Resumen</b></td><td>${student.rose} subidas · ${student.fell} bajadas</td><td><b>${A.nfmt(student.latest.score)}</b></td><td>${A.nfmt(A.grade(student.latest.score), 1)}</td><td><span class="priority ${priorityClass(student.priority)}">${student.priority}</span></td><td>${Number.isFinite(student.projected) ? `Pronóstico ${A.nfmt(student.projected)}` : "—"}</td><td class="${deltaClass(student.totalDelta)}">${student.totalDelta == null ? "—" : A.deltaText(student.totalDelta, "pts")}</td><td class="${deltaClass(student.totalDelta)}">${student.overall}</td></tr></tbody></table></div>
+        </article>`;
+      })
+      .join("")}</div>`;
   }
 
   function skillComparisonData(options = {}) {
