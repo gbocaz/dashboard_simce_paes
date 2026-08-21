@@ -4716,41 +4716,265 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
+  function hexRgb(hex) {
+    const h = String(hex || "#2f6bff").replace("#", "");
+    return [
+      parseInt(h.slice(0, 2), 16) || 47,
+      parseInt(h.slice(2, 4), 16) || 107,
+      parseInt(h.slice(4, 6), 16) || 255,
+    ];
+  }
+
+  function paintDeltaCell(data) {
+    const text = String(data.cell.raw ?? "");
+    if (!text || text === "—" || /^Base/i.test(text)) return;
+    if (/^-/.test(text)) {
+      data.cell.styles.textColor = [182, 64, 50];
+      data.cell.styles.fontStyle = "bold";
+    } else if (/^\+/.test(text)) {
+      data.cell.styles.textColor = [35, 122, 71];
+      data.cell.styles.fontStyle = "bold";
+    }
+  }
+
   function pdfChrome(doc, title, subtitle) {
     const width = doc.internal.pageSize.getWidth();
     const height = doc.internal.pageSize.getHeight();
-    const header = (extra) => {
+    const header = (extra, kicker) => {
       doc.setFillColor(18, 45, 98);
-      doc.rect(0, 0, width, 18, "F");
-      doc.setTextColor(255, 255, 255);
+      doc.rect(0, 0, width, 26, "F");
+      doc.setTextColor(173, 195, 214);
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(12);
-      doc.text(title, 14, 11.5);
+      doc.setFontSize(7.5);
+      doc.text(kicker || "PLATAFORMA DE ANÁLISIS ACADÉMICO", 14, 9);
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(14);
+      doc.text(title, 14, 18);
       doc.setFont("helvetica", "normal");
       doc.setFontSize(8);
-      doc.text(extra || subtitle, width - 14, 11.5, { align: "right" });
+      doc.text(extra || subtitle || "", width - 14, 18, { align: "right" });
       doc.setTextColor(28, 35, 51);
     };
     const addFooters = () => {
       const total = doc.internal.getNumberOfPages();
       for (let i = 1; i <= total; i++) {
         doc.setPage(i);
+        const pageW = doc.internal.pageSize.getWidth();
+        const pageH = doc.internal.pageSize.getHeight();
         doc.setDrawColor(215, 222, 235);
-        doc.line(14, height - 11, width - 14, height - 11);
+        doc.line(14, pageH - 11, pageW - 14, pageH - 11);
         doc.setFont("helvetica", "normal");
         doc.setFontSize(7);
         doc.setTextColor(90, 99, 115);
         doc.text(
           "SIMCE·PAES Insight · © Gabriel Eduardo Bocaz Salamanca",
           14,
-          height - 6,
+          pageH - 6,
         );
-        doc.text(`Página ${i} de ${total}`, width - 14, height - 6, {
+        doc.text(`Página ${i} de ${total}`, pageW - 14, pageH - 6, {
           align: "right",
         });
       }
     };
     return { width, height, header, addFooters };
+  }
+
+  function pdfKpiGrid(doc, cards, y, columns = 3) {
+    const width = doc.internal.pageSize.getWidth();
+    const gap = 4;
+    const rows = Math.ceil(cards.length / columns);
+    const cardW = (width - 28 - gap * (columns - 1)) / columns;
+    const cardH = 26;
+    cards.forEach((card, index) => {
+      const col = index % columns;
+      const row = Math.floor(index / columns);
+      const x = 14 + col * (cardW + gap);
+      const top = y + row * (cardH + gap);
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(220, 229, 239);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(x, top, cardW, cardH, 2, 2, "FD");
+      doc.setFillColor(...(card.color || [47, 107, 255]));
+      doc.rect(x, top, 2.4, cardH, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(6.2);
+      doc.setTextColor(112, 129, 148);
+      doc.text(String(card.label || "").toUpperCase(), x + 6, top + 7);
+      doc.setFontSize(13);
+      doc.setTextColor(18, 45, 98);
+      doc.text(String(card.value ?? "—"), x + 6, top + 16);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6);
+      doc.setTextColor(139, 153, 167);
+      doc.text(String(card.hint || ""), x + 6, top + 22, {
+        maxWidth: cardW - 10,
+      });
+    });
+    return y + rows * (cardH + gap);
+  }
+
+  function pdfMetricBars(doc, items, spec) {
+    const { x, y, w, h, min, max, suffix = "", title, eyebrow } = spec;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7);
+    doc.setTextColor(47, 107, 255);
+    if (eyebrow) doc.text(String(eyebrow).toUpperCase(), x, y);
+    doc.setTextColor(18, 45, 98);
+    doc.setFontSize(11);
+    doc.text(title, x, y + (eyebrow ? 6 : 0));
+    const chartY = y + (eyebrow ? 10 : 4);
+    const chartH = h - (eyebrow ? 24 : 18);
+    doc.setDrawColor(220, 229, 239);
+    doc.line(x, chartY + chartH, x + w, chartY + chartH);
+    if (!items.length) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      doc.setTextColor(112, 129, 148);
+      doc.text("Sin datos para graficar.", x, chartY + 16);
+      return;
+    }
+    const slot = w / items.length;
+    items.forEach((item, i) => {
+      const value = Number(item.value);
+      const height = Number.isFinite(value)
+        ? Math.max(3, ((value - min) / Math.max(1, max - min)) * chartH)
+        : 3;
+      const bx = x + i * slot + Math.max(1.5, slot * 0.18);
+      const bw = Math.max(4, slot * 0.55);
+      doc.setFillColor(...(item.rgb || [47, 107, 255]));
+      doc.roundedRect(bx, chartY + chartH - height, bw, height, 1, 1, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(6.5);
+      doc.setTextColor(18, 45, 98);
+      const caption = Number.isFinite(value)
+        ? `${A.nfmt(value, 1)}${suffix}`
+        : "—";
+      doc.text(caption, bx + bw / 2, chartY + chartH - height - 2, {
+        align: "center",
+      });
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(5.8);
+      doc.setTextColor(
+        item.deltaText && String(item.deltaText).startsWith("-")
+          ? 182
+          : 112,
+        item.deltaText && String(item.deltaText).startsWith("-") ? 64 : 129,
+        item.deltaText && String(item.deltaText).startsWith("-") ? 50 : 148,
+      );
+      doc.text(item.deltaText || "Base", bx + bw / 2, chartY + chartH - height - 6, {
+        align: "center",
+      });
+      doc.setTextColor(90, 99, 115);
+      const label = doc
+        .splitTextToSize(item.label || "", Math.max(16, slot - 1))
+        .slice(0, 3);
+      doc.text(label, bx + bw / 2, chartY + chartH + 4, { align: "center" });
+    });
+  }
+
+  function pdfLineChart(doc, spec) {
+    const { title, x, y, w, h, trials, series } = spec;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(18, 45, 98);
+    doc.text(title, x, y);
+    const chartX = x + 14;
+    const chartY = y + 5;
+    const chartW = w - 18;
+    const chartH = h - 18;
+    [0, 50, 100].forEach((tick) => {
+      const ty = chartY + chartH - (tick / 100) * chartH;
+      doc.setDrawColor(225, 230, 239);
+      doc.line(chartX, ty, chartX + chartW, ty);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6);
+      doc.setTextColor(100, 108, 124);
+      doc.text(`${tick}%`, chartX - 2, ty + 1, { align: "right" });
+    });
+    trials.forEach((trial, index) => {
+      const tx =
+        chartX +
+        (trials.length === 1 ? chartW / 2 : (index * chartW) / (trials.length - 1));
+      doc.setTextColor(90, 98, 115);
+      doc.setFontSize(6);
+      doc.text(String(trial), tx, chartY + chartH + 6, {
+        align: "center",
+        maxWidth: 34,
+      });
+    });
+    series.forEach((line) => {
+      const rgb = line.rgb || [47, 107, 255];
+      const points = trials
+        .map((trial, index) => ({
+          value: line.values[index],
+          x:
+            chartX +
+            (trials.length === 1
+              ? chartW / 2
+              : (index * chartW) / (trials.length - 1)),
+        }))
+        .filter((point) => Number.isFinite(point.value));
+      doc.setDrawColor(...rgb);
+      doc.setFillColor(...rgb);
+      doc.setLineWidth(0.7);
+      points.forEach((point, index) => {
+        const py = chartY + chartH - (point.value / 100) * chartH;
+        if (index) {
+          const prior = points[index - 1];
+          const priorY = chartY + chartH - (prior.value / 100) * chartH;
+          doc.line(prior.x, priorY, point.x, py);
+        }
+        doc.circle(point.x, py, 1.2, "F");
+        doc.setFontSize(6.2);
+        doc.setTextColor(...rgb);
+        doc.text(`${A.nfmt(point.value, 1)}%`, point.x, py - 2.2, {
+          align: "center",
+        });
+      });
+    });
+    series.forEach((line, index) => {
+      doc.setFillColor(...(line.rgb || [47, 107, 255]));
+      doc.circle(x + 2, y + 5 + index * 4.2, 1.1, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(6.5);
+      doc.setTextColor(...(line.rgb || [47, 107, 255]));
+      doc.text(line.name, x + 5, y + 6 + index * 4.2);
+    });
+  }
+
+  function pdfTable(doc, spec) {
+    doc.autoTable({
+      startY: spec.startY,
+      margin: spec.margin || { left: 14, right: 14, bottom: 16, top: 30 },
+      head: [spec.head],
+      body: spec.body,
+      styles: {
+        fontSize: spec.fontSize || 7.4,
+        cellPadding: spec.cellPadding || 2.1,
+        textColor: [38, 45, 59],
+        overflow: "linebreak",
+        valign: "top",
+      },
+      headStyles: {
+        fillColor: [18, 45, 98],
+        textColor: [255, 255, 255],
+        fontStyle: "bold",
+        fontSize: spec.headSize || 7.2,
+      },
+      alternateRowStyles: { fillColor: [247, 249, 253] },
+      columnStyles: spec.columnStyles || {},
+      didParseCell: (data) => {
+        if (data.section === "body") paintDeltaCell(data);
+        if (spec.didParseCell) spec.didParseCell(data);
+      },
+      didDrawPage: spec.didDrawPage,
+    });
+    return doc.lastAutoTable.finalY;
+  }
+
+  function skillValueFor(dataset, skill, trial) {
+    return dataset.evaluations.find((item) => item.label === trial)?.map.get(skill)
+      ?.value ?? null;
   }
 
   function exportRows() {
@@ -5027,63 +5251,329 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
     const school = $("#school").value;
     const chrome = pdfChrome(
       doc,
-      "Informe comparativo de habilidades",
+      "Informe de habilidades",
       `${school} · ${multi.level}`,
     );
-    const valueFor = (dataset, skill, trial) =>
-      dataset.evaluations.find((item) => item.label === trial)?.map.get(skill)
-        ?.value ?? null;
-    chrome.header(`${school} · ${multi.level}`);
+    const colorOf = (course) =>
+      hexRgb(
+        A.COURSE_COLORS[
+          Math.max(0, multi.courses.indexOf(course)) % A.COURSE_COLORS.length
+        ],
+      );
+    const latestItems = multi.series.map((item) => item.latest).filter(Boolean);
+    const avgScore = A.average(latestItems.map((item) => item.score));
+    const avgScoreDelta = A.average(latestItems.map((item) => item.scoreDelta));
+    const avgAchievement = A.average(latestItems.map((item) => item.achievement));
+    const firstAchievement = A.average(
+      multi.series.map((item) => item.first?.achievement),
+    );
+    const achievementForecast = A.projectRate(
+      multi.series.flatMap((item) =>
+        item.evaluations.map((row) => row.achievement),
+      ),
+    );
+    const allRows = multi.series.flatMap((dataset) =>
+      dataset.rows.map((row) => ({ ...row, course: dataset.course })),
+    );
+    const largestDrop = allRows
+      .filter((row) => row.latestDelta < -0.49)
+      .sort((a, b) => a.latestDelta - b.latestDelta)[0];
+    const headerPage = (kicker) =>
+      chrome.header(
+        `${school} · ${multi.level} · ${$("#skillSubject").value} · ${$("#skillAssessment").value}`,
+        kicker,
+      );
+
+    headerPage("INFORME GRUPAL UMÁXIMO");
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
-    doc.text("Resumen de todas las pruebas por curso", 14, 28);
-    const summary = multi.series.flatMap((dataset) =>
+    doc.setFontSize(16);
+    doc.setTextColor(18, 45, 98);
+    doc.text(
+      `${multi.level} · ${multi.courses.length} cursos · ${multi.trials.length} pruebas`,
+      14,
+      36,
+    );
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(83, 91, 108);
+    doc.text(
+      "Compara puntaje, logro y habilidades de cada curso. El pronóstico usa la tendencia real de los ensayos cargados.",
+      14,
+      42,
+    );
+    pdfKpiGrid(
+      doc,
+      [
+        {
+          label: "Último puntaje",
+          value: Number.isFinite(avgScore) ? A.nfmt(avgScore, 1) : "—",
+          hint: "Escala informada en el PDF",
+          color: [47, 107, 255],
+        },
+        {
+          label: "Cambio de puntaje",
+          value: A.deltaText(avgScoreDelta, "pts"),
+          hint: "Último ensayo menos el anterior",
+          color: [239, 139, 44],
+        },
+        {
+          label: "Logro actual",
+          value: Number.isFinite(avgAchievement)
+            ? `${A.nfmt(avgAchievement, 1)}%`
+            : "—",
+          hint: "Promedio ponderado por preguntas",
+          color: [22, 131, 111],
+        },
+        {
+          label: "Cambio promedio",
+          value:
+            Number.isFinite(avgAchievement) && Number.isFinite(firstAchievement)
+              ? A.deltaText(avgAchievement - firstAchievement)
+              : "—",
+          hint: "Último logro menos el primero",
+          color: [118, 87, 200],
+        },
+        {
+          label: "Mayor bajada",
+          value: largestDrop ? A.deltaText(largestDrop.latestDelta) : "—",
+          hint: largestDrop
+            ? `${largestDrop.course} · ${largestDrop.skill}`
+            : "Sin descensos recientes",
+          color: [194, 78, 112],
+        },
+        {
+          label: "Pronóstico logro",
+          value: Number.isFinite(achievementForecast.next)
+            ? `${A.nfmt(achievementForecast.next, 1)}%`
+            : "—",
+          hint: `Confianza ${achievementForecast.confidence}`,
+          color: [82, 98, 123],
+        },
+      ],
+      48,
+      3,
+    );
+    let chipX = 14;
+    multi.trials.forEach((trial, index) => {
+      const label = `${index + 1}. ${trial}`;
+      const tw = doc.getTextWidth(label) + 10;
+      doc.setDrawColor(220, 229, 239);
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(chipX, 108, tw, 7, 3, 3, "FD");
+      doc.setFontSize(6.5);
+      doc.setTextColor(18, 45, 98);
+      doc.text(label, chipX + 5, 112.6);
+      chipX += tw + 3;
+    });
+    const scoreMarks = multi.series.flatMap((dataset) =>
+      dataset.evaluations
+        .filter((item) => Number.isFinite(item.score))
+        .map((item) => ({
+          value: item.score,
+          label: `${dataset.course}\n${item.label}`,
+          deltaText: item.scoreDelta == null ? "Base" : A.deltaText(item.scoreDelta, "pts"),
+          rgb: colorOf(dataset.course),
+        })),
+    );
+    const achMarks = multi.series.flatMap((dataset) =>
+      dataset.evaluations
+        .filter((item) => Number.isFinite(item.achievement))
+        .map((item) => ({
+          value: item.achievement,
+          label: `${dataset.course}\n${item.label}`,
+          deltaText:
+            item.achievementDelta == null
+              ? "Base"
+              : A.deltaText(item.achievementDelta),
+          rgb: colorOf(dataset.course),
+        })),
+    );
+    pdfMetricBars(doc, scoreMarks, {
+      x: 14,
+      y: 120,
+      w: 130,
+      h: 72,
+      min: 150,
+      max: 350,
+      suffix: "",
+      eyebrow: "Evolución de puntaje",
+      title: "Puntaje grupal por ensayo",
+    });
+    pdfMetricBars(doc, achMarks, {
+      x: 152,
+      y: 120,
+      w: 130,
+      h: 72,
+      min: 0,
+      max: 100,
+      suffix: "%",
+      eyebrow: "Evolución de logro",
+      title: "Porcentaje grupal por ensayo",
+    });
+
+    multi.skills.forEach((skill, skillIndex) => {
+      if (skillIndex % 2 === 0) {
+        doc.addPage("a4", "landscape");
+        headerPage("SERIE COMPLETA DE HABILIDADES");
+      }
+      const top = skillIndex % 2 === 0 ? 36 : 118;
+      const series = multi.series.map((dataset) => ({
+        name: dataset.course,
+        rgb: colorOf(dataset.course),
+        values: multi.trials.map((trial) =>
+          skillValueFor(dataset, skill, trial),
+        ),
+      }));
+      pdfLineChart(doc, {
+        title: skill,
+        x: 14,
+        y: top,
+        w: 180,
+        h: 68,
+        trials: multi.trials,
+        series,
+      });
+      let boxY = top + 8;
+      series.forEach((line) => {
+        const last = [...line.values].reverse().find(Number.isFinite);
+        const first = line.values.find(Number.isFinite);
+        const delta =
+          Number.isFinite(last) && Number.isFinite(first) ? last - first : null;
+        doc.setDrawColor(220, 229, 239);
+        doc.setFillColor(246, 248, 252);
+        doc.roundedRect(200, boxY, 82, 18, 2, 2, "FD");
+        doc.setFillColor(...line.rgb);
+        doc.rect(200, boxY, 2.2, 18, "F");
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8);
+        doc.setTextColor(...line.rgb);
+        doc.text(line.name, 205, boxY + 6);
+        doc.setTextColor(18, 45, 98);
+        doc.setFontSize(9);
+        doc.text(
+          `${Number.isFinite(last) ? `${A.nfmt(last, 1)}%` : "—"}  ${A.deltaText(delta)}`,
+          205,
+          boxY + 13,
+        );
+        boxY += 21;
+      });
+    });
+
+    doc.addPage("a4", "landscape");
+    headerPage("EVOLUCIÓN POR HABILIDAD Y CURSO");
+    const evolutionHead = [
+      "Curso",
+      "Habilidad",
+      ...multi.trials.flatMap((trial, index) =>
+        index ? [trial, `Δ ${index}→${index + 1}`] : [trial],
+      ),
+      "Cambio total",
+      "Pronóstico",
+    ];
+    const evolutionBody = multi.series.flatMap((dataset) =>
+      multi.skills.map((skill) => {
+        const values = multi.trials.map((trial) =>
+          skillValueFor(dataset, skill, trial),
+        );
+        const forecast = A.projectRate(values);
+        const cells = [dataset.course, skill];
+        values.forEach((value, index) => {
+          cells.push(Number.isFinite(value) ? `${A.nfmt(value, 1)}%` : "—");
+          if (index) {
+            const previous = values[index - 1];
+            const delta =
+              Number.isFinite(value) && Number.isFinite(previous)
+                ? value - previous
+                : null;
+            cells.push(A.deltaText(delta));
+          }
+        });
+        cells.push(
+          Number.isFinite(values[0]) && Number.isFinite(values.at(-1))
+            ? A.deltaText(values.at(-1) - values[0])
+            : "—",
+        );
+        cells.push(
+          Number.isFinite(forecast.next) ? `${A.nfmt(forecast.next, 1)}%` : "—",
+        );
+        return cells;
+      }),
+    );
+    pdfTable(doc, {
+      startY: 34,
+      head: evolutionHead,
+      body: evolutionBody,
+      fontSize: multi.trials.length > 4 ? 6.2 : 7.2,
+      didDrawPage: () => headerPage("EVOLUCIÓN POR HABILIDAD Y CURSO"),
+    });
+
+    doc.addPage("a4", "landscape");
+    headerPage("RESUMEN DE PRUEBAS");
+    const summaries = multi.series.flatMap((dataset) =>
       dataset.evaluations.map((item) => [
         dataset.course,
         item.label,
         item.date ? A.formatDate(item.date) : "—",
         Number.isFinite(item.score) ? A.nfmt(item.score, 0) : "—",
-        item.scoreDelta == null
-          ? "—"
-          : `${item.scoreDelta > 0 ? "+" : ""}${A.nfmt(item.scoreDelta, 1)} pts`,
+        A.deltaText(item.scoreDelta, "pts"),
         Number.isFinite(item.achievement) ? `${A.nfmt(item.achievement, 1)}%` : "—",
         A.deltaText(item.achievementDelta),
+        item.skillCount,
+        item.source || "",
       ]),
     );
-    doc.autoTable({
+    pdfTable(doc, {
       startY: 34,
-      margin: { left: 14, right: 14, bottom: 16 },
-      head: [["Curso", "Prueba", "Fecha", "Puntaje", "Δ puntaje", "Logro", "Δ logro"]],
-      body: summary,
-      styles: { fontSize: 8, cellPadding: 2.5 },
-      headStyles: { fillColor: [18, 45, 98] },
-      alternateRowStyles: { fillColor: [247, 249, 253] },
+      head: [
+        "Curso",
+        "Prueba",
+        "Fecha",
+        "Puntaje",
+        "Δ puntaje",
+        "Logro",
+        "Δ logro",
+        "Habilidades",
+        "Fuente",
+      ],
+      body: summaries,
+      didDrawPage: () => headerPage("RESUMEN DE PRUEBAS"),
     });
+
     doc.addPage("a4", "landscape");
-    chrome.header("Brechas entre cursos por prueba");
+    headerPage("BRECHAS ENTRE CURSOS POR PRUEBA");
     const gapBody = multi.skills.flatMap((skill) =>
       multi.trials.map((trial) => {
-        const values = multi.series.map((dataset) => valueFor(dataset, skill, trial));
-        const valid = values.filter(Number.isFinite);
-        const gap = valid.length > 1 ? Math.max(...valid) - Math.min(...valid) : null;
+        const values = multi.series.map((dataset) => ({
+          course: dataset.course,
+          value: skillValueFor(dataset, skill, trial),
+        }));
+        const valid = values
+          .filter((item) => Number.isFinite(item.value))
+          .sort((a, b) => b.value - a.value);
+        const gap =
+          valid.length > 1 ? valid[0].value - valid.at(-1).value : null;
         return [
           skill,
           trial,
-          ...values.map((value) =>
-            Number.isFinite(value) ? `${A.nfmt(value, 1)}%` : "—",
+          ...values.map((item) =>
+            Number.isFinite(item.value) ? `${A.nfmt(item.value, 1)}%` : "—",
           ),
           gap == null ? "—" : `${A.nfmt(gap, 1)} pp`,
+          valid[0] ? valid[0].course : "—",
         ];
       }),
     );
-    doc.autoTable({
-      startY: 28,
-      margin: { left: 14, right: 14, bottom: 16 },
-      head: [["Habilidad", "Prueba", ...multi.courses, "Brecha"]],
+    pdfTable(doc, {
+      startY: 34,
+      head: [
+        "Habilidad",
+        "Prueba",
+        ...multi.courses,
+        "Brecha mayor-menor",
+        "Mayor logro",
+      ],
       body: gapBody,
-      styles: { fontSize: 7.5, cellPadding: 2.2 },
-      headStyles: { fillColor: [18, 45, 98] },
-      alternateRowStyles: { fillColor: [247, 249, 253] },
+      didDrawPage: () => headerPage("BRECHAS ENTRE CURSOS POR PRUEBA"),
     });
     chrome.addFooters();
     doc.save(
@@ -5108,21 +5598,217 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
     const doc = new jsPDF({ orientation: "landscape", unit: "mm" });
     const chrome = pdfChrome(
       doc,
-      "Informe grupal de habilidades",
+      "Informe de habilidades",
       `${$("#school").value} · ${$("#skillCourse").value}`,
     );
-    chrome.header();
+    const headerPage = (kicker) =>
+      chrome.header(
+        `${$("#school").value} · ${$("#skillCourse").value} · ${$("#skillSubject").value}`,
+        kicker,
+      );
+    const latest = data.latest || {};
+    const first = data.first || {};
+    const largestDrop = [...rows]
+      .filter((row) => row.latestDelta < -0.49)
+      .sort((a, b) => a.latestDelta - b.latestDelta)[0];
+    headerPage("INFORME GRUPAL UMÁXIMO");
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
+    doc.setFontSize(16);
+    doc.setTextColor(18, 45, 98);
     doc.text(
-      `${evaluations.length} ensayos comparados · pronóstico ${Number.isFinite(data.achievementForecast?.next) ? `${A.nfmt(data.achievementForecast.next, 1)}%` : "sin serie"}`,
+      `${latest.type || "SIMCE"} · ${$("#skillCourse").value} · ${evaluations.length} ensayos`,
       14,
-      28,
+      36,
     );
-    doc.autoTable({
+    pdfKpiGrid(
+      doc,
+      [
+        {
+          label: "Último puntaje",
+          value: Number.isFinite(latest.score) ? A.nfmt(latest.score, 0) : "—",
+          hint: "Escala informada en el PDF",
+          color: [47, 107, 255],
+        },
+        {
+          label: "Cambio de puntaje",
+          value: A.deltaText(latest.scoreDelta, "pts"),
+          hint: "Último ensayo menos el anterior",
+          color: [239, 139, 44],
+        },
+        {
+          label: "Logro actual",
+          value: Number.isFinite(latest.achievement)
+            ? `${A.nfmt(latest.achievement, 1)}%`
+            : "—",
+          hint: "Promedio ponderado por preguntas",
+          color: [22, 131, 111],
+        },
+        {
+          label: "Cambio promedio",
+          value:
+            first !== latest &&
+            Number.isFinite(first.achievement) &&
+            Number.isFinite(latest.achievement)
+              ? A.deltaText(latest.achievement - first.achievement)
+              : "—",
+          hint: "Actual menos el primero",
+          color: [118, 87, 200],
+        },
+        {
+          label: "Mayor bajada",
+          value: largestDrop ? `${A.nfmt(largestDrop.latestDelta, 1)} pp` : "—",
+          hint: largestDrop?.skill || "Sin descensos recientes",
+          color: [194, 78, 112],
+        },
+        {
+          label: "Pronóstico logro",
+          value: Number.isFinite(data.achievementForecast?.next)
+            ? `${A.nfmt(data.achievementForecast.next, 1)}%`
+            : "—",
+          hint: `Confianza ${data.achievementForecast?.confidence || "sin serie"}`,
+          color: [82, 98, 123],
+        },
+      ],
+      42,
+      3,
+    );
+    pdfMetricBars(
+      doc,
+      evaluations
+        .filter((item) => Number.isFinite(item.score))
+        .map((item) => ({
+          value: item.score,
+          label: `${item.label}\n${item.date ? A.formatDate(item.date) : ""}`,
+          deltaText:
+            item.scoreDelta == null ? "Línea base" : A.deltaText(item.scoreDelta, "pts"),
+          rgb: [47, 107, 255],
+        })),
+      {
+        x: 14,
+        y: 108,
+        w: 130,
+        h: 78,
+        min: 150,
+        max: 350,
+        eyebrow: "Evolución de puntaje",
+        title: "Puntaje grupal por ensayo",
+      },
+    );
+    pdfMetricBars(
+      doc,
+      evaluations
+        .filter((item) => Number.isFinite(item.achievement))
+        .map((item) => ({
+          value: item.achievement,
+          label: `${item.label}\n${item.date ? A.formatDate(item.date) : ""}`,
+          deltaText:
+            item.achievementDelta == null
+              ? "Línea base"
+              : A.deltaText(item.achievementDelta),
+          rgb: [47, 107, 255],
+        })),
+      {
+        x: 152,
+        y: 108,
+        w: 130,
+        h: 78,
+        min: 0,
+        max: 100,
+        suffix: "%",
+        eyebrow: "Evolución de logro",
+        title: "Porcentaje grupal por ensayo",
+      },
+    );
+
+    doc.addPage("a4", "landscape");
+    headerPage("SERIE COMPLETA DE HABILIDADES");
+    rows.forEach((row, index) => {
+      if (index && index % 4 === 0) {
+        doc.addPage("a4", "landscape");
+        headerPage("SERIE COMPLETA DE HABILIDADES");
+      }
+      const col = index % 2;
+      const rowN = Math.floor((index % 4) / 2);
+      const x = 14 + col * 136;
+      const y = 34 + rowN * 78;
+      doc.setDrawColor(220, 229, 239);
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(x, y, 130, 72, 3, 3, "FD");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.setTextColor(18, 45, 98);
+      doc.text(row.skill, x + 5, y + 8);
+      doc.setFontSize(8);
+      doc.setTextColor(
+        row.latestDelta < -0.49 ? 182 : row.latestDelta > 0.49 ? 35 : 89,
+        row.latestDelta < -0.49 ? 64 : row.latestDelta > 0.49 ? 122 : 99,
+        row.latestDelta < -0.49 ? 50 : row.latestDelta > 0.49 ? 71 : 115,
+      );
+      doc.text(A.deltaText(row.latestDelta), x + 125, y + 8, { align: "right" });
+      pdfMetricBars(
+        doc,
+        row.values.map((item, i) => ({
+          value: item.value,
+          label: evaluations[i]?.label || "",
+          deltaText: i ? A.deltaText(item.delta) : "Base",
+          rgb: i === row.values.length - 1 ? [47, 107, 255] : [174, 185, 204],
+        })),
+        {
+          x: x + 4,
+          y: y + 12,
+          w: 122,
+          h: 56,
+          min: 0,
+          max: 100,
+          suffix: "%",
+          title: "",
+        },
+      );
+    });
+
+    doc.addPage("a4", "landscape");
+    headerPage("MATRIZ DE HABILIDADES");
+    const matrixHead = ["Habilidad"];
+    evaluations.forEach((item, index) => {
+      matrixHead.push(item.label);
+      if (index) matrixHead.push(`Δ ${index}→${index + 1}`);
+    });
+    matrixHead.push("Cambio total", "Pronóstico");
+    pdfTable(doc, {
       startY: 34,
-      margin: { left: 14, right: 14, bottom: 16 },
-      head: [["Prueba", "Fecha", "Puntaje", "Δ puntaje", "Logro grupal", "Δ logro", "Habilidades"]],
+      head: matrixHead,
+      body: rows.map((row) => {
+        const cells = [row.skill];
+        row.values.forEach((item, index) => {
+          cells.push(Number.isFinite(item.value) ? `${A.nfmt(item.value, 1)}%` : "—");
+          if (index) cells.push(A.deltaText(item.delta));
+        });
+        cells.push(A.deltaText(row.totalDelta));
+        cells.push(
+          Number.isFinite(row.forecast.next)
+            ? `${A.nfmt(row.forecast.next, 1)}%`
+            : "—",
+        );
+        return cells;
+      }),
+      fontSize: evaluations.length > 5 ? 6.2 : 7.4,
+      didDrawPage: () => headerPage("MATRIZ DE HABILIDADES"),
+    });
+
+    doc.addPage("a4", "landscape");
+    headerPage("RESUMEN DE PRUEBAS");
+    pdfTable(doc, {
+      startY: 34,
+      head: [
+        "Prueba",
+        "Fecha",
+        "Puntaje",
+        "Δ puntaje",
+        "Logro grupal",
+        "Δ logro",
+        "Habilidades",
+        "Fuente",
+      ],
       body: evaluations.map((item) => [
         item.label,
         item.date ? A.formatDate(item.date) : "—",
@@ -5131,43 +5817,9 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
         Number.isFinite(item.achievement) ? `${A.nfmt(item.achievement, 1)}%` : "—",
         A.deltaText(item.achievementDelta),
         item.skillCount,
+        item.source || "",
       ]),
-      styles: { fontSize: 8, cellPadding: 2.5 },
-      headStyles: { fillColor: [18, 45, 98] },
-      alternateRowStyles: { fillColor: [247, 249, 253] },
-    });
-    doc.addPage("a4", "landscape");
-    chrome.header();
-    const matrixHead = ["Habilidad"];
-    evaluations.forEach((item, index) => {
-      matrixHead.push(item.label);
-      if (index) matrixHead.push(`Δ ${index}→${index + 1}`);
-    });
-    matrixHead.push("Cambio total", "Pronóstico");
-    doc.autoTable({
-      startY: 28,
-      margin: { left: 14, right: 14, bottom: 16 },
-      head: [matrixHead],
-      body: rows.map((row) => {
-        const cells = [row.skill];
-        row.values.forEach((item, index) => {
-          cells.push(Number.isFinite(item.value) ? `${A.nfmt(item.value, 1)}%` : "—");
-          if (index)
-            cells.push(
-              item.delta == null
-                ? "—"
-                : `${item.delta > 0 ? "+" : ""}${A.nfmt(item.delta, 1)} pp`,
-            );
-        });
-        cells.push(A.deltaText(row.totalDelta));
-        cells.push(
-          Number.isFinite(row.forecast.next) ? `${A.nfmt(row.forecast.next, 1)}%` : "—",
-        );
-        return cells;
-      }),
-      styles: { fontSize: evaluations.length > 5 ? 6.2 : 7.5, cellPadding: 2 },
-      headStyles: { fillColor: [18, 45, 98] },
-      alternateRowStyles: { fillColor: [247, 249, 253] },
+      didDrawPage: () => headerPage("RESUMEN DE PRUEBAS"),
     });
     chrome.addFooters();
     doc.save(
@@ -5184,120 +5836,275 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
     const school = $("#school").value || "Establecimiento";
-    const chrome = pdfChrome(doc, "LABORATORIO DE DATOS · SIMCE / PAES", school);
+    const chrome = pdfChrome(doc, "Dashboard de resultados", school);
     const avg = A.average(rows.map((row) => row.score));
-    const pass =
-      (rows.filter((row) => row.score >= 230).length / rows.length) * 100;
+    const passCount = rows.filter((row) => row.score >= 230).length;
+    const pass = (passCount / rows.length) * 100;
+    const improved = rows.filter(
+      (row) => row.previous != null && row.score > row.previous,
+    ).length;
     const progress = A.trialAverages(progressRows());
     const forecast = buildForecast();
-    chrome.header(school);
+    const forecasts = studentForecastMap(progressRows());
+    const headerPage = (kicker) =>
+      chrome.header(
+        `${school} · ${$("#course").value} · ${$("#subject").value}`,
+        kicker,
+      );
+    headerPage("CENTRO DE CONTROL ACADÉMICO");
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(18);
-    doc.text("Informe de resultados, avance y pronóstico", 14, 31);
+    doc.setFontSize(16);
+    doc.setTextColor(18, 45, 98);
+    doc.text("Convierte resultados en decisiones", 14, 36);
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(9);
+    doc.setFontSize(8.5);
     doc.setTextColor(83, 91, 108);
-    doc.text(`${$("#course").value} · ${$("#subject").value} · ${assessment}`, 14, 38);
-    const cards = [
-      ["RESULTADOS", String(rows.length)],
-      ["PROMEDIO", A.nfmt(avg)],
-      ["SOBRE 230", `${A.nfmt(pass, 1)}%`],
+    doc.text(
+      `${$("#course").value} · ${$("#subject").value} · ${assessment} · ${$("#evaluation").value}`,
+      14,
+      42,
+    );
+    pdfKpiGrid(
+      doc,
       [
-        "PRONÓSTICO",
-        Number.isFinite(forecast.scoreForecast.next)
-          ? A.nfmt(forecast.scoreForecast.next)
-          : "—",
+        {
+          label: "Promedio del curso",
+          value: A.nfmt(avg),
+          hint: "Meta: 230",
+          color: [47, 107, 255],
+        },
+        {
+          label: "Nota equivalente",
+          value: A.nfmt(A.grade(avg), 1),
+          hint: "Escala 1,0–7,0",
+          color: [143, 207, 63],
+        },
+        {
+          label: "Sobre la meta",
+          value: `${A.nfmt(pass)}%`,
+          hint: `${passCount} de ${rows.length}`,
+          color: [245, 158, 66],
+        },
+        {
+          label: "Mejoraron",
+          value: String(improved),
+          hint: "Vs. medición anterior",
+          color: [65, 181, 165],
+        },
+        {
+          label: "Pronóstico próximo ensayo",
+          value: Number.isFinite(forecast.scoreForecast.next)
+            ? A.nfmt(forecast.scoreForecast.next)
+            : "—",
+          hint: `Confianza ${forecast.scoreForecast.confidence}`,
+          color: [118, 87, 200],
+        },
+        {
+          label: "Riesgo proyectado",
+          value: String(forecast.projectedRisk),
+          hint: "Seguirían bajo 230",
+          color: [232, 95, 75],
+        },
       ],
+      48,
+      3,
+    );
+    const bands = [
+      ["150–199", rows.filter((row) => row.score < 200).length, [239, 107, 85]],
+      [
+        "200–229",
+        rows.filter((row) => row.score >= 200 && row.score < 230).length,
+        [245, 158, 66],
+      ],
+      [
+        "230–279",
+        rows.filter((row) => row.score >= 230 && row.score < 280).length,
+        [47, 107, 255],
+      ],
+      ["280–350", rows.filter((row) => row.score >= 280).length, [143, 207, 63]],
     ];
-    cards.forEach((card, i) => {
-      const x = 14 + i * 48;
-      doc.setFillColor(244, 247, 252);
-      doc.roundedRect(x, 46, 43, 22, 2, 2, "F");
-      doc.setFontSize(7);
-      doc.setTextColor(91, 103, 124);
-      doc.text(card[0], x + 4, 53);
+    pdfMetricBars(
+      doc,
+      bands.map((band) => ({
+        value: band[1],
+        label: band[0],
+        deltaText: `${A.nfmt((band[1] / rows.length) * 100)}%`,
+        rgb: band[2],
+      })),
+      {
+        x: 14,
+        y: 112,
+        w: 120,
+        h: 78,
+        min: 0,
+        max: Math.max(1, ...bands.map((band) => band[1])),
+        eyebrow: "Distribución de puntajes",
+        title: "Radiografía del curso",
+      },
+    );
+    const timeline = progress.map((item, index) => ({
+      value: item.avg,
+      label: `${item.name}\n${item.date ? A.formatDate(item.date) : ""}`,
+      deltaText: index
+        ? A.deltaText(item.avg - progress[index - 1].avg, "pts")
+        : "Base",
+      rgb: [47, 107, 255],
+    }));
+    if (Number.isFinite(forecast.scoreForecast.next))
+      timeline.push({
+        value: forecast.scoreForecast.next,
+        label: "Próximo ensayo\nProyección",
+        deltaText: A.deltaText(forecast.scoreForecast.slope, "pts"),
+        rgb: [118, 87, 200],
+      });
+    pdfMetricBars(doc, timeline, {
+      x: 148,
+      y: 112,
+      w: 134,
+      h: 78,
+      min: 150,
+      max: 350,
+      eyebrow: "Avance entre ensayos",
+      title: "Evolución y pronóstico",
+    });
+
+    doc.addPage("a4", "landscape");
+    headerPage("ANÁLISIS INDIVIDUAL");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13);
+    doc.setTextColor(18, 45, 98);
+    doc.text(`Resultados por estudiante · ${rows.length} registros`, 14, 34);
+    pdfTable(doc, {
+      startY: 38,
+      head: [
+        "Curso",
+        "Estudiante",
+        "Área",
+        "Prueba",
+        "Logro",
+        "Puntaje",
+        "Nota",
+        "Evolución",
+        "Pronóstico",
+        "Nivel",
+        "Prioridad",
+      ],
+      body: [...rows]
+        .sort((a, b) => a.score - b.score)
+        .map((row) => {
+          const projected = forecasts.get(A.studentKey(row))?.next;
+          const delta = row.previous == null ? null : row.score - row.previous;
+          return [
+            row.course,
+            row.name,
+            row.subject,
+            row.evaluationName || row.assessment,
+            row.achievement == null ? "—" : `${A.nfmt(row.achievement, 1)}%`,
+            A.nfmt(row.score),
+            A.nfmt(A.grade(row.score), 1),
+            delta == null ? "—" : `${delta > 0 ? "+" : ""}${A.nfmt(delta)}`,
+            Number.isFinite(projected) ? A.nfmt(projected) : "—",
+            A.level(row.score),
+            A.riskLabel(row.score, projected),
+          ];
+        }),
+      fontSize: 7,
+      didDrawPage: () => headerPage("ANÁLISIS INDIVIDUAL"),
+    });
+
+    const skillComparison = skillComparisonData();
+    if (skillComparison.rows.length) {
+      doc.addPage("a4", "landscape");
+      headerPage("INFORME DE HABILIDADES");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(13);
+      doc.text("Avance de habilidades entre ensayos", 14, 34);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      doc.setTextColor(83, 91, 108);
+      doc.text(
+        `${skillComparison.previous?.label || "Sin ensayo anterior"}  vs.  ${skillComparison.current?.label || "Ensayo actual"}`,
+        14,
+        40,
+      );
+      pdfMetricBars(
+        doc,
+        skillComparison.rows.map((row) => ({
+          value: row.currentValue,
+          label: row.skill,
+          deltaText: A.deltaText(row.delta),
+          rgb: row.delta < -0.49 ? [232, 95, 75] : [47, 107, 255],
+        })),
+        {
+          x: 14,
+          y: 46,
+          w: 268,
+          h: 62,
+          min: 0,
+          max: 100,
+          suffix: "%",
+          eyebrow: "Logro actual por habilidad",
+          title: "Porcentaje de logro y variación",
+        },
+      );
+      pdfTable(doc, {
+        startY: 116,
+        head: [
+          "Habilidad",
+          "Ensayo anterior",
+          "Ensayo actual",
+          "Variación",
+          "Pronóstico",
+          "Lectura pedagógica",
+        ],
+        body: skillComparison.rows.map((row) => {
+          const series = [
+            row.previousValue,
+            row.currentValue,
+          ].filter(Number.isFinite);
+          const next = A.projectRate(series).next;
+          return [
+            row.skill,
+            Number.isFinite(row.previousValue)
+              ? `${A.nfmt(row.previousValue, 1)}%`
+              : "Sin base",
+            `${A.nfmt(row.currentValue, 1)}%`,
+            A.deltaText(row.delta),
+            Number.isFinite(next) ? `${A.nfmt(next, 1)}%` : "—",
+            row.delta == null
+              ? "Primer registro comparable"
+              : row.delta < -0.49
+                ? `Descendió ${A.nfmt(Math.abs(row.delta), 1)} pp; requiere refuerzo`
+                : row.delta > 0.49
+                  ? `Mejoró ${A.nfmt(row.delta, 1)} pp`
+                  : "Se mantuvo estable",
+          ];
+        }),
+        didDrawPage: () => headerPage("INFORME DE HABILIDADES"),
+      });
+    }
+
+    const aiText = $("#aiSummary")?.innerText?.trim();
+    if (aiText && !/aquí|generar|Carga datos/i.test(aiText)) {
+      doc.addPage("a4", "landscape");
+      headerPage("ANÁLISIS PEDAGÓGICO");
       doc.setFont("helvetica", "bold");
       doc.setFontSize(14);
       doc.setTextColor(18, 45, 98);
-      doc.text(card[1], x + 4, 63);
+      doc.text("Síntesis del plan de mejora", 14, 36);
       doc.setFont("helvetica", "normal");
-    });
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(10);
-    doc.setTextColor(28, 35, 51);
-    doc.text("Avance entre ensayos", 14, 80);
-    if (progress.length) {
-      const chartX = 14;
-      const chartY = 86;
-      const chartW = 180;
-      const chartH = 38;
-      const slot = chartW / progress.length;
-      progress.forEach((item, i) => {
-        const h = Math.max(3, Math.min(chartH, ((item.avg - 150) / 200) * chartH));
-        const x = chartX + i * slot + Math.max(2, slot * 0.18);
-        const w = Math.max(4, slot * 0.64);
-        doc.setFillColor(47, 107, 255);
-        doc.roundedRect(x, chartY + chartH - h, w, h, 1, 1, "F");
-        doc.setFontSize(7);
-        doc.setTextColor(28, 35, 51);
-        doc.text(A.nfmt(item.avg), x + w / 2, chartY + chartH - h - 2, {
-          align: "center",
-        });
-      });
-    }
-    const skillComparison = skillComparisonData();
-    const forecasts = studentForecastMap(progressRows());
-    doc.autoTable({
-      startY: 135,
-      margin: { left: 14, right: 14, top: 24, bottom: 16 },
-      head: [["Prueba", "Estudiante", "Puntaje", "Nota", "Pronóstico", "Nivel"]],
-      body: [...rows]
-        .sort((a, b) => a.score - b.score)
-        .map((row) => [
-          row.evaluationName || row.assessment,
-          row.name,
-          A.nfmt(row.score),
-          A.nfmt(A.grade(row.score), 1),
-          Number.isFinite(forecasts.get(A.studentKey(row))?.next)
-            ? A.nfmt(forecasts.get(A.studentKey(row)).next)
-            : "—",
-          A.level(row.score),
-        ]),
-      styles: { fontSize: 7.2, cellPadding: 2.1 },
-      headStyles: { fillColor: [18, 45, 98] },
-      alternateRowStyles: { fillColor: [247, 249, 253] },
-      didDrawPage: (info) => {
-        if (info.pageNumber > 1) chrome.header(school);
-      },
-    });
-    if (skillComparison.rows.length) {
-      doc.addPage("a4", "landscape");
-      chrome.header(school);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(13);
-      doc.text("Avance de habilidades entre ensayos", 14, 28);
-      doc.autoTable({
-        startY: 34,
-        margin: { left: 14, right: 14, bottom: 16 },
-        head: [["Habilidad", "Anterior", "Actual", "Variación", "Lectura"]],
-        body: skillComparison.rows.map((row) => [
-          row.skill,
-          Number.isFinite(row.previousValue)
-            ? `${A.nfmt(row.previousValue, 1)}%`
-            : "Sin base",
-          `${A.nfmt(row.currentValue, 1)}%`,
-          A.deltaText(row.delta),
-          row.delta == null
-            ? "Primer registro comparable"
-            : row.delta < -0.49
-              ? `Descendió ${A.nfmt(Math.abs(row.delta), 1)} pp`
-              : row.delta > 0.49
-                ? `Mejoró ${A.nfmt(row.delta, 1)} pp`
-                : "Se mantuvo estable",
-        ]),
-        styles: { fontSize: 9, cellPadding: 3 },
-        headStyles: { fillColor: [18, 45, 98] },
-        alternateRowStyles: { fillColor: [247, 249, 253] },
+      doc.setFontSize(10);
+      doc.setTextColor(35, 43, 58);
+      const lines = doc.splitTextToSize(aiText, 268);
+      let y = 46;
+      lines.forEach((line) => {
+        if (y > 190) {
+          doc.addPage("a4", "landscape");
+          headerPage("ANÁLISIS PEDAGÓGICO");
+          y = 34;
+        }
+        doc.text(line, 14, y);
+        y += 5;
       });
     }
     chrome.addFooters();
@@ -5344,23 +6151,109 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
   }
 
   function exportComparePdf() {
-    const data = comparisonRows();
-    if (!data.length) return toast("No hay comparación para exportar.");
+    const groups = A.courseSummaries(
+      students.filter((row) => {
+        const type = $("#compareAssessment").value;
+        const subject = $("#compareSubject").value;
+        const ev = $("#compareEvaluation").value;
+        return (
+          (type === "Todos" || row.assessment === type) &&
+          (subject === "Todos" || row.subject === subject) &&
+          (ev === "Todos" || A.evaluationLabel(row) === ev)
+        );
+      }),
+    );
+    if (!groups.length) return toast("No hay comparación para exportar.");
     const { jsPDF } = window.jspdf;
-    const doc = new jsPDF();
-    const chrome = pdfChrome(doc, "Comparación de cursos", $("#school").value);
-    chrome.header();
-    doc.setFontSize(14);
-    doc.text("Comparación de cursos y pronóstico", 14, 28);
-    doc.autoTable({
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm" });
+    const chrome = pdfChrome(doc, "Comparar cursos y pruebas", $("#school").value);
+    const headerPage = (kicker) =>
+      chrome.header(
+        `${$("#compareAssessment").value} · ${$("#compareSubject").value} · ${$("#compareEvaluation").value}`,
+        kicker,
+      );
+    headerPage("COMPARACIÓN INTERACTIVA");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(16);
+    doc.setTextColor(18, 45, 98);
+    doc.text("Promedio, aprobación y pronóstico por curso", 14, 36);
+    pdfMetricBars(
+      doc,
+      groups.map((item) => ({
+        value: item.avg,
+        label: item.course,
+        deltaText: Number.isFinite(item.forecast.next)
+          ? `Pron. ${A.nfmt(item.forecast.next)}`
+          : "Sin serie",
+        rgb: hexRgb(A.colorOf(item.course)),
+      })),
+      {
+        x: 14,
+        y: 44,
+        w: 268,
+        h: 70,
+        min: 150,
+        max: Math.max(350, ...groups.map((item) => item.avg || 0)),
+        eyebrow: "Promedio por curso",
+        title: `${$("#compareAssessment").value} · ${$("#compareSubject").value}`,
+      },
+    );
+    groups.forEach((item, index) => {
+      const x = 14 + (index % 4) * 68;
+      const y = 122 + Math.floor(index / 4) * 36;
+      const rgb = hexRgb(A.colorOf(item.course));
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(220, 229, 239);
+      doc.roundedRect(x, y, 64, 32, 2, 2, "FD");
+      doc.setFillColor(...rgb);
+      doc.rect(x, y, 64, 2.2, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8);
+      doc.setTextColor(18, 45, 98);
+      doc.text(item.course, x + 4, y + 10, { maxWidth: 56 });
+      doc.setFontSize(14);
+      doc.text(A.nfmt(item.avg), x + 4, y + 20);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6.5);
+      doc.setTextColor(112, 129, 148);
+      doc.text(
+        `${A.nfmt(item.pass)}% sobre 230 · pron. ${Number.isFinite(item.forecast.next) ? A.nfmt(item.forecast.next) : "—"}`,
+        x + 4,
+        y + 27,
+        { maxWidth: 56 },
+      );
+    });
+    doc.addPage("a4", "landscape");
+    headerPage("DETALLE COMPARATIVO");
+    pdfTable(doc, {
       startY: 34,
-      head: [Object.keys(data[0])],
-      body: data.map(Object.values),
-      styles: { fontSize: 8 },
-      headStyles: { fillColor: [47, 107, 255] },
+      head: [
+        "Curso",
+        "Promedio",
+        "Nota",
+        "Sobre 230",
+        "Pronóstico",
+        "Ritmo pts",
+        "Registros",
+      ],
+      body: groups.map((item) => [
+        item.course,
+        A.nfmt(item.avg, 1),
+        A.nfmt(A.grade(item.avg), 1),
+        `${A.nfmt(item.pass, 1)}%`,
+        Number.isFinite(item.forecast.next) ? A.nfmt(item.forecast.next, 1) : "—",
+        A.deltaText(item.forecast.slope, "pts"),
+        item.n,
+      ]),
+      didDrawPage: () => headerPage("DETALLE COMPARATIVO"),
     });
     chrome.addFooters();
-    doc.save("Comparacion_cursos.pdf");
+    doc.save(
+      `Comparacion_${$("#compareAssessment").value}_${$("#compareSubject").value}.pdf`.replace(
+        /[^a-z0-9áéíóúñü°_.-]+/gi,
+        "_",
+      ),
+    );
   }
 
   function exportAIPdf() {
@@ -5373,55 +6266,84 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
     const aiTables = extractAITables(text).map((table) =>
       normalizeAITable(table, report),
     );
-    const chrome = pdfChrome(doc, "PLAN REMEDIAL · ANÁLISIS PEDAGÓGICO", report.course);
-    chrome.header();
+    const chrome = pdfChrome(
+      doc,
+      "Plan de mejora pedagógica",
+      report.course,
+    );
+    chrome.header(
+      `${report.course} · ${report.subject}`,
+      "OPENROUTER + ANÁLISIS LOCAL",
+    );
     doc.setFont("helvetica", "bold");
     doc.setFontSize(16);
-    doc.text("Plan de mejora pedagógica", 14, 31);
-    doc.autoTable({
-      startY: 37,
-      margin: { left: 14, right: 14, bottom: 15 },
-      head: [["Curso", "Evaluación", "Prueba", "Asignatura"]],
-      body: [[report.course, report.assessment, report.evaluation, report.subject]],
-      styles: { fontSize: 8.5, cellPadding: 2.6 },
-      headStyles: { fillColor: [47, 107, 255] },
-    });
-    doc.autoTable({
-      startY: doc.lastAutoTable.finalY + 5,
-      head: [["Resultados", "Promedio", "Pronóstico", "Sobre 230"]],
-      body: [[
-        report.count,
-        A.nfmt(report.avg),
-        Number.isFinite(report.forecast?.scoreForecast?.next)
-          ? A.nfmt(report.forecast.scoreForecast.next)
-          : "—",
-        `${report.pass}`,
-      ]],
-      styles: { fontSize: 9, cellPadding: 3 },
-      headStyles: { fillColor: [18, 45, 98] },
-    });
+    doc.setTextColor(18, 45, 98);
+    doc.text("Plan remedial basado en habilidades y promedios", 14, 36);
+    pdfKpiGrid(
+      doc,
+      [
+        {
+          label: "Resultados",
+          value: String(report.count),
+          hint: report.evaluation,
+          color: [47, 107, 255],
+        },
+        {
+          label: "Promedio",
+          value: A.nfmt(report.avg),
+          hint: `Nota ${A.nfmt(A.grade(report.avg), 1)}`,
+          color: [143, 207, 63],
+        },
+        {
+          label: "Pronóstico",
+          value: Number.isFinite(report.forecast?.scoreForecast?.next)
+            ? A.nfmt(report.forecast.scoreForecast.next)
+            : "—",
+          hint: `Confianza ${report.forecast?.scoreForecast?.confidence || "—"}`,
+          color: [118, 87, 200],
+        },
+      ],
+      42,
+      3,
+    );
+    if (report.trials?.length) {
+      pdfMetricBars(
+        doc,
+        report.trials.map((item, index) => ({
+          value: item.avg,
+          label: item.name,
+          deltaText: index
+            ? A.deltaText(item.avg - report.trials[index - 1].avg, "pts")
+            : "Base",
+          rgb: [47, 107, 255],
+        })),
+        {
+          x: 14,
+          y: 78,
+          w: 182,
+          h: 55,
+          min: 150,
+          max: 350,
+          eyebrow: "Evolución entre ensayos",
+          title: "Promedio del curso",
+        },
+      );
+    }
     for (const table of aiTables) {
       doc.addPage("a4", "landscape");
-      const wide = pdfChrome(doc, "PLAN REMEDIAL · ANÁLISIS PEDAGÓGICO", table.title);
-      wide.header();
+      const wide = pdfChrome(doc, table.title, report.course);
+      wide.header(report.course, "PLAN REMEDIAL");
       doc.setFont("helvetica", "bold");
       doc.setFontSize(13);
-      doc.text(table.title, 14, 28);
-      doc.autoTable({
-        startY: 34,
-        margin: { left: 10, right: 10, bottom: 14 },
-        head: [table.header],
+      doc.setTextColor(18, 45, 98);
+      doc.text(table.title, 14, 34);
+      pdfTable(doc, {
+        startY: 38,
+        margin: { left: 10, right: 10, bottom: 14, top: 30 },
+        head: table.header,
         body: table.rows,
-        styles: {
-          fontSize: table.header.length > 6 ? 7.3 : 7.6,
-          cellPadding: 2.1,
-          valign: "top",
-          overflow: "linebreak",
-        },
-        headStyles: { fillColor: [18, 45, 98] },
-        alternateRowStyles: { fillColor: [247, 249, 253] },
-        rowPageBreak: "avoid",
-        showHead: "everyPage",
+        fontSize: table.header.length > 6 ? 7.1 : 7.6,
+        didDrawPage: () => wide.header(report.course, "PLAN REMEDIAL"),
       });
     }
     chrome.addFooters();
