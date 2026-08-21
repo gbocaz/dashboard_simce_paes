@@ -838,6 +838,32 @@ td {
   color: #237a47;
 }
 
+.familyPill {
+  display: inline-block;
+  margin: 0 6px 4px 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+
+.family-Habilidad {
+  background: #e8efff;
+  color: #1d4ed8;
+}
+
+.family-Tópico {
+  background: #f3e8ff;
+  color: #6d28d9;
+}
+
+.family-Contenido {
+  background: #ecfdf3;
+  color: #15803d;
+}
+
 .skillDelta.flat {
   background: #eef1f6;
   color: #59677e;
@@ -1749,8 +1775,8 @@ td {
                 <div class="eyebrow">INFORME GRUPAL UMÁXIMO</div>
                 <h1>Informe de habilidades</h1>
                 <p>
-                  Compara todos los ensayos SIMCE o PAES del nivel, mantiene cada
-                  curso separado y muestra avances, brechas y proyección por habilidad.
+                  Toma tópicos, contenidos y habilidades del informe grupal UMáximo
+                  (no un catálogo genérico) y compara ensayos, cursos y proyección.
                 </p>
               </div>
               <div class="exportRow">
@@ -1771,6 +1797,15 @@ td {
               </label>
               <label>Tipo
                 <select id="skillAssessment"><option>Todos</option></select>
+              </label>
+              <label>Indicador UMáximo
+                <select id="skillFamily">
+                  <option value="informe">Como el informe (tópicos y habilidades)</option>
+                  <option value="Habilidad">Solo habilidades</option>
+                  <option value="Tópico">Solo tópicos / contenidos</option>
+                  <option value="Contenido">Solo contenidos</option>
+                  <option value="Todos">Todos los indicadores</option>
+                </select>
               </label>
               <label>Ordenar gráfico
                 <select id="skillSort">
@@ -1821,7 +1856,7 @@ td {
               </article>
             </div>
             <article class="panel skillPanel">
-              <div class="eyebrow">SERIE COMPLETA DE HABILIDADES</div>
+              <div class="eyebrow">SERIE COMPLETA DEL INFORME UMÁXIMO</div>
               <h2 id="skillTitle">Evolución de habilidades en todos los ensayos</h2>
               <div class="skillLegend">
                 <span><i class="previous"></i>Ensayos anteriores</span>
@@ -2110,16 +2145,29 @@ td {
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  const SKILL_ALIASES = [
-    [/resolver/i, "Resolver problemas"],
+  const SKILL_TAIL_PATTERNS = [
+    [/argumentar\s+y\s+comunicar/i, "Argumentar y comunicar"],
+    [/interpretar\s+y\s+relacionar/i, "Interpretar y relacionar"],
+    [/localizar\s+informaci[oó]n/i, "Localizar información"],
+    [/evaluar\s+y\s+comunicar/i, "Evaluar y comunicar"],
+    [/procesar\s+y\s+analizar(?:\s+evidencia)?/i, "Procesar y analizar evidencia"],
+    [/analizar\s+evidencia/i, "Procesar y analizar evidencia"],
+    [/resolver\s+problemas/i, "Resolver problemas"],
+    [/\brepresentar\b/i, "Representar"],
     [/modelar|modelamiento/i, "Modelar"],
-    [/representar/i, "Representar"],
-    [/argumentar|comunicar/i, "Argumentar y comunicar"],
-    [/localizar/i, "Localizar información"],
-    [/interpretar|relacionar/i, "Interpretar y relacionar"],
-    [/reflexionar|evaluar/i, "Reflexionar y evaluar"],
-    [/analizar evidencia/i, "Analizar evidencia"],
-    [/investigar/i, "Investigar"],
+    [/\breflexionar\b/i, "Reflexionar"],
+    [/\blocalizar\b/i, "Localizar información"],
+    [/\bevaluar\b/i, "Evaluar"],
+    [/\bidentificar\b/i, "Identificar"],
+    [/\binvestigar\b/i, "Investigar"],
+  ];
+
+  const TOPIC_ALIASES = [
+    [/n[uú]meros\s+y\s+operaciones/i, "Números y operaciones"],
+    [/patrones\s+y\s+[aá]lgebra/i, "Patrones y Álgebra"],
+    [/datos\s+y\s+probabilidades/i, "Datos y Probabilidades"],
+    [/\bmedici[oó]n\b/i, "Medición"],
+    [/\bgeometr[ií]a\b/i, "Geometría"],
   ];
 
   const COURSE_COLORS = [
@@ -2287,14 +2335,261 @@ td {
     );
   }
 
-  function canonicalSkill(text) {
-    const value = String(text || "")
+  function compactText(text) {
+    return String(text || "")
       .replace(/\s+/g, " ")
       .trim();
-    for (const [pattern, label] of SKILL_ALIASES) {
-      if (pattern.test(value)) return label;
+  }
+
+  function foldText(text) {
+    return compactText(text)
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+  }
+
+  function skillFromActivityTail(chunk) {
+    const tail = String(chunk || "").slice(-140);
+    let best = { name: "", index: -1 };
+    SKILL_TAIL_PATTERNS.forEach(([pattern, name]) => {
+      const copy = new RegExp(
+        pattern.source,
+        pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`,
+      );
+      let match;
+      while ((match = copy.exec(tail))) {
+        if (match.index >= best.index) best = { name, index: match.index };
+      }
+    });
+    return best.name;
+  }
+
+  function canonicalSkill(text) {
+    const value = compactText(text);
+    if (!value) return "";
+    return skillFromActivityTail(value);
+  }
+
+  function canonicalTopic(text) {
+    let raw = compactText(text)
+      .replace(/^(?:www\.umaximo\.com|\d+\s*\/\s*\d+)\s+/i, "")
+      .replace(/^[a-z]{1,8}\s+/, "")
+      .trim();
+    if (!raw) return "";
+    const folded = foldText(raw);
+    if (
+      /^(lectura|matematica(?:\s*m[12])?|lenguaje|comprension lectora|ciencias?|historia)$/.test(
+        folded,
+      )
+    )
+      return "";
+    if (
+      /^(titulo|contenidos?|promedios?|resultados|habilidades?|topicos?|n[°o]|logro|distribucion|detalle)/.test(
+        folded,
+      )
+    )
+      return "";
+    for (const [pattern, name] of TOPIC_ALIASES) {
+      if (pattern.test(raw)) return name;
     }
-    return "";
+    if (raw.length < 3 || raw.length > 80) return "";
+    return raw;
+  }
+
+  function displayIndicatorName(row) {
+    const family = row?.family || "Habilidad";
+    const raw = compactText(row?.skill);
+    if (family === "Habilidad") return canonicalSkill(raw) || raw;
+    if (family === "Tópico") return canonicalTopic(raw) || raw;
+    return raw;
+  }
+
+  function mergeIndicatorRows(rows) {
+    const map = new Map();
+    (rows || []).forEach((row) => {
+      const family = row.family || "Habilidad";
+      const skill = displayIndicatorName({ ...row, family });
+      if (!skill) return;
+      const value = Number(row.achievement ?? row.value);
+      if (!Number.isFinite(value)) return;
+      const weight = Math.max(1, Number(row.itemCount) || 1);
+      const key = `${family}|${foldText(skill)}`;
+      const prev = map.get(key);
+      if (!prev) {
+        map.set(key, {
+          skill,
+          family,
+          achievement: value,
+          itemCount: weight,
+          sum: value * weight,
+          weight,
+        });
+      } else if (family === "Tópico" && weight >= prev.weight) {
+        prev.achievement = value;
+        prev.itemCount = weight;
+        prev.sum = value * weight;
+        prev.weight = weight;
+      } else if (family !== "Tópico") {
+        prev.sum += value * weight;
+        prev.weight += weight;
+        prev.itemCount = prev.weight;
+        prev.achievement = prev.sum / prev.weight;
+      }
+    });
+    return [...map.values()].map(({ sum, weight, ...row }) => row);
+  }
+
+  function parseUmaximoMeta(text) {
+    const space = compactText(text);
+    const trial = space.match(/Ensayo\s*(?:N[°º.]?\s*)?(\d+)\s*(SIMCE|PAES)/i);
+    const applied = space.match(
+      /aplicada el\s+(\d{1,2}[-/.]\d{1,2}[-/.]20\d{2})/i,
+    );
+    return {
+      evaluationName: trial
+        ? `Ensayo ${trial[1]} ${String(trial[2]).toUpperCase()}`
+        : "",
+      evaluationDate: applied ? detectDate(applied[1]) : "",
+    };
+  }
+
+  function parseUmaximoTopicsFromText(text) {
+    const space = compactText(text);
+    const splitAt = space.search(/Resultados por actividad/i);
+    const overview = splitAt >= 0 ? space.slice(0, splitAt) : space;
+    const topics = [];
+    const contents = [];
+    const re =
+      /Promedios\s+(?:[^\d]{0,10})?(\d{1,3})%\s+(?:[^\d]{0,10})?(\d{1,3})%\s+(?:[^\d]{0,10})?(\d{1,3})%\s+(\d{1,3})%/g;
+    let match;
+    while ((match = re.exec(overview))) {
+      const before = overview.slice(Math.max(0, match.index - 2800), match.index);
+      const contenidosAt = before.toUpperCase().lastIndexOf("CONTENIDOS");
+      const headingRaw =
+        contenidosAt >= 0
+          ? before.slice(0, contenidosAt).replace(/\s+N[°ºo.]?\s*$/i, "").trim()
+          : "";
+      const headingTail = headingRaw.replace(
+        /^.*?(?:www\.umaximo\.com|\d+\s*\/\s*\d+)\s+/i,
+        "",
+      );
+      const headingMatch = headingTail.match(
+        /([A-ZÁÉÍÓÚÑa-záéíóúñ][A-Za-zÁÉÍÓÚáéíóúÑñüÜ0-9 ]{1,60})$/,
+      );
+      const heading = compactText(
+        (headingMatch ? headingMatch[1] : headingTail).replace(
+          /^[a-z]{1,8}\s+/,
+          "",
+        ),
+      );
+      const topicName = canonicalTopic(heading);
+      const achievement = Number(match[4]);
+      const block = contenidosAt >= 0 ? before.slice(contenidosAt) : before;
+      const contentRe =
+        /(\d{1,2})\s+([A-Za-zÁÉÍÓÚáéíóúÑñ¡¿(][^%]{8,200}?)\s+(\d{1,3})%\s+(\d{1,3})%(?:\s+(\d{1,3})%)?/g;
+      const found = [];
+      let contentMatch;
+      while ((contentMatch = contentRe.exec(block))) {
+        const value = Number(contentMatch[5] || contentMatch[4]);
+        const name = compactText(contentMatch[2]);
+        if (!name || !Number.isFinite(value)) continue;
+        found.push({
+          skill: name,
+          family: "Contenido",
+          achievement: value,
+          itemCount: 1,
+        });
+      }
+      if (topicName && Number.isFinite(achievement)) {
+        topics.push({
+          skill: topicName,
+          family: "Tópico",
+          achievement,
+          itemCount: Math.max(1, found.length),
+        });
+        contents.push(...found);
+      } else if (found.length) {
+        topics.push(
+          ...found.map((row) => ({ ...row, family: "Tópico" })),
+        );
+      }
+    }
+    return {
+      topics: mergeIndicatorRows(topics),
+      contents: mergeIndicatorRows(contents),
+    };
+  }
+
+  function parseUmaximoSkillsFromText(text) {
+    const space = compactText(text);
+    const splitAt = space.search(/Resultados por actividad/i);
+    const slice = splitAt >= 0 ? space.slice(splitAt) : space;
+    const rowRe =
+      /(\d{1,2})\s+(\d{1,3})%\s+Offline\s+(.*?)(?=\s+\d{1,2}\s+\d{1,3}%\s+Offline|\s+\d+\s*\/\s*\d+\s+www|$)/gi;
+    const rows = [];
+    let match;
+    while ((match = rowRe.exec(slice))) {
+      const skill = skillFromActivityTail(match[3]);
+      const achievement = Number(match[2]);
+      if (!skill || !Number.isFinite(achievement)) continue;
+      rows.push({
+        skill,
+        family: "Habilidad",
+        achievement,
+        itemCount: 1,
+      });
+    }
+    return mergeIndicatorRows(rows);
+  }
+
+  function parseUmaximoSkillsFromItems(items) {
+    const list = items || [];
+    const percents = list.filter(
+      (item) => item.x < 90 && /^\d{1,3}%$/.test(item.text),
+    );
+    const right = list.filter((item) => item.x >= 470);
+    const rows = [];
+    percents.forEach((pct) => {
+      const nearby = right.filter((item) => Math.abs(item.y - pct.y) <= 16);
+      if (!nearby.length) return;
+      const joinedAsc = nearby
+        .slice()
+        .sort((a, b) => a.y - b.y || a.x - b.x)
+        .map((item) => item.text)
+        .join(" ");
+      const joinedDesc = nearby
+        .slice()
+        .sort((a, b) => b.y - a.y || a.x - b.x)
+        .map((item) => item.text)
+        .join(" ");
+      const skill =
+        canonicalSkill(joinedAsc) ||
+        canonicalSkill(joinedDesc) ||
+        skillFromActivityTail(joinedAsc);
+      if (!skill) return;
+      rows.push({
+        skill,
+        family: "Habilidad",
+        achievement: Number(String(pct.text).replace("%", "")),
+        itemCount: 1,
+      });
+    });
+    return mergeIndicatorRows(rows);
+  }
+
+  function parseUmaximoReport(text, items) {
+    const meta = parseUmaximoMeta(text);
+    const { topics, contents } = parseUmaximoTopicsFromText(text);
+    let skills = parseUmaximoSkillsFromText(text);
+    if (!skills.length && items?.length)
+      skills = parseUmaximoSkillsFromItems(items);
+    return {
+      ...meta,
+      skills,
+      topics,
+      contents,
+      indicators: [...topics, ...contents, ...skills],
+    };
   }
 
   function detectDate(text, lastModified) {
@@ -2435,6 +2730,7 @@ td {
       row.evaluationDate || "",
       row.course,
       row.subject,
+      row.family || "Habilidad",
       row.skill,
     ].join("|");
   }
@@ -2553,6 +2849,13 @@ td {
     detectAssessment,
     isEligibleTrial,
     canonicalSkill,
+    canonicalTopic,
+    displayIndicatorName,
+    mergeIndicatorRows,
+    parseUmaximoReport,
+    parseUmaximoTopicsFromText,
+    parseUmaximoSkillsFromText,
+    skillFromActivityTail,
     detectDate,
     linearForecast,
     projectScore,
@@ -2588,6 +2891,50 @@ td {
   eq(A.canonicalSkill("Resolver problemas matemáticos"), "Resolver problemas", "canonicalSkill resolver");
   eq(A.canonicalSkill("Modelamiento matemático"), "Modelar", "canonicalSkill modelar");
   eq(A.canonicalSkill("Tema libre"), "", "canonicalSkill vacío");
+  eq(A.canonicalSkill("Reflexionar"), "Reflexionar", "canonicalSkill reflexionar UMáximo");
+  eq(A.canonicalSkill("Interpretar y relacionar"), "Interpretar y relacionar", "canonicalSkill interpretar");
+  eq(A.canonicalSkill("Argumentar y comunicar"), "Argumentar y comunicar", "canonicalSkill argumentar");
+  eq(A.canonicalTopic("Números y Operaciones"), "Números y operaciones", "canonicalTopic números");
+  eq(A.canonicalTopic("Lectura"), "", "canonicalTopic omite asignatura");
+  eq(A.canonicalTopic("Patrones y álgebra"), "Patrones y Álgebra", "canonicalTopic patrones");
+  const umaximoMath = A.parseUmaximoReport(
+    "Ensayo 1 SIMCE Matemática 4° Básico Evaluación Estándar aplicada el 23-04-2026 " +
+      "Números y operaciones N° CONTENIDOS DISTRIBUCIÓN LOGRO " +
+      "1 Componer y descomponer aditivamente números del 0 al 100 87% 13% 87% " +
+      "2 Estimar cantidades hasta 100 en situaciones concretas 52% 48% 52% " +
+      "Promedios 70% 30% 0% 70% " +
+      "Geometría N° CONTENIDOS DISTRIBUCIÓN LOGRO " +
+      "1 Comprender la relación entre figuras 3D y figuras 2D 78% 22% 78% " +
+      "Promedios 69% 31% 0% 69% " +
+      "Resultados por actividad " +
+      "1 87% Offline Números y operaciones Componer Concepto Resolver problemas " +
+      "2 78% Offline Geometría Figuras 3D y 2D Identificación Representar " +
+      "3 35% Offline Geometría Figuras 2D Reconocimiento Argumentar y comunicar " +
+      "1/1 www.umaximo.com",
+  );
+  eq(umaximoMath.evaluationName, "Ensayo 1 SIMCE", "umaximo meta nombre");
+  eq(umaximoMath.evaluationDate, "2026-04-23", "umaximo meta fecha");
+  eq(umaximoMath.topics.some((row) => row.skill === "Números y operaciones" && row.achievement === 70), true, "umaximo tópico números");
+  eq(umaximoMath.topics.some((row) => row.skill === "Geometría" && row.achievement === 69), true, "umaximo tópico geometría");
+  eq(umaximoMath.skills.some((row) => row.skill === "Resolver problemas"), true, "umaximo habilidad resolver");
+  eq(umaximoMath.skills.some((row) => row.skill === "Argumentar y comunicar"), true, "umaximo habilidad argumentar");
+  const umaximoRead = A.parseUmaximoReport(
+    "Ensayo 1 SIMCE Lectura 4° Básico aplicada el 23-04-2026 " +
+      "Lectura N° CONTENIDOS DISTRIBUCIÓN LOGRO " +
+      "1 Profundizar comprensión de narraciones leídas 75% 25% 75% " +
+      "2 Leer y comprender textos no literarios (cartas, biografías, noticias) 65% 35% 65% " +
+      "3 Leer y familiarizarse con literatura (poemas, cuentos, mitos, novelas) 76% 24% 76% " +
+      "Promedios 69% 31% 0% 69% " +
+      "Resultados por actividad " +
+      "1 91% Offline Lectura Narraciones Kaldi Interpretar y relacionar " +
+      "2 96% Offline Lectura No literarios Animales Localizar información " +
+      "3 87% Offline Lectura No literarios Animales Reflexionar " +
+      "1/1 www.umaximo.com",
+  );
+  eq(umaximoRead.skills.some((row) => row.skill === "Reflexionar"), true, "umaximo lectura reflexionar");
+  eq(umaximoRead.skills.some((row) => row.skill === "Localizar información"), true, "umaximo lectura localizar");
+  eq(umaximoRead.topics.some((row) => /narraciones/i.test(row.skill) && row.achievement === 75), true, "umaximo lectura contenido narraciones");
+  ok(!umaximoRead.skills.some((row) => /evaluar/i.test(row.skill)), "umaximo no inventa reflexionar y evaluar");
   eq(A.normalizeCourse("Informe 2° Medio A SIMCE"), "2° Medio A", "normalizeCourse");
   eq(A.courseLevelName("II Medio B"), "II Medio", "courseLevelName");
   eq(A.detectSubject("Ensayo PAES Matemática M1"), "Matemática M1", "detectSubject");
@@ -2696,6 +3043,32 @@ td {
     );
   }
 
+  function indicatorFamily(row) {
+    return row?.family || "Habilidad";
+  }
+
+  function familyBadge(family) {
+    const label = family || "Habilidad";
+    return `<span class="familyPill family-${escapeHtml(label)}">${escapeHtml(label)}</span>`;
+  }
+
+  function familyVisible(row, pool, mode) {
+    const family = indicatorFamily(row);
+    const selected = mode || $("#skillFamily")?.value || "informe";
+    if (selected === "Todos") return true;
+    if (
+      selected === "Habilidad" ||
+      selected === "Tópico" ||
+      selected === "Contenido"
+    )
+      return family === selected;
+    const hasTopics = (pool || []).some(
+      (item) => indicatorFamily(item) === "Tópico",
+    );
+    if (hasTopics) return family === "Habilidad" || family === "Tópico";
+    return family === "Habilidad" || family === "Contenido";
+  }
+
   function activeView() {
     return document.querySelector(".view.active")?.id || "dashboard";
   }
@@ -2760,7 +3133,13 @@ td {
   function loadSavedSkills() {
     try {
       const rows = JSON.parse(localStorage.getItem("simcePaesSkills") || "[]");
-      return Array.isArray(rows) ? rows.filter(A.isEligibleTrial) : [];
+      return Array.isArray(rows)
+        ? rows.filter(A.isEligibleTrial).map((row) => ({
+            ...row,
+            family: row.family || "Habilidad",
+            skill: A.displayIndicatorName(row) || row.skill,
+          }))
+        : [];
     } catch {
       return [];
     }
@@ -3056,6 +3435,7 @@ td {
         if (Number.isFinite(row.currentValue)) series.push(row.currentValue);
         return {
           skill: row.skill,
+          family: row.family,
           current: row.currentValue,
           delta: row.delta,
           forecast: A.projectRate(series),
@@ -3129,7 +3509,7 @@ td {
       ? `<table><thead><tr><th>Habilidad</th><th>Logro actual</th><th>Cambio</th><th>Pronóstico</th></tr></thead><tbody>${weak
           .map(
             (item) =>
-              `<tr><td><b>${escapeHtml(item.skill)}</b></td><td>${Number.isFinite(item.current) ? `${A.nfmt(item.current, 1)}%` : "—"}</td><td class="${item.delta < 0 ? "down" : item.delta > 0 ? "up" : ""}">${A.deltaText(item.delta)}</td><td>${A.nfmt(item.forecast.next, 1)}%</td></tr>`,
+          `<tr><td>${familyBadge(item.family)}<b>${escapeHtml(item.skill)}</b></td><td>${Number.isFinite(item.current) ? `${A.nfmt(item.current, 1)}%` : "—"}</td><td class="${item.delta < 0 ? "down" : item.delta > 0 ? "up" : ""}">${A.deltaText(item.delta)}</td><td>${A.nfmt(item.forecast.next, 1)}%</td></tr>`,
           )
           .join("")}</tbody></table>`
       : "";
@@ -3226,8 +3606,15 @@ td {
       (reportMode ? "Último ensayo" : $("#evaluation")?.value || "Todos");
     const derived = students
       .filter((row) => row.skill && Number.isFinite(Number(row.achievement)))
-      .map((row) => ({ ...row, skill: A.canonicalSkill(row.skill) }));
-    const base = [...skillResults, ...derived].filter(
+      .map((row) => ({
+        ...row,
+        family: row.family || "Habilidad",
+        skill: A.displayIndicatorName({
+          ...row,
+          family: row.family || "Habilidad",
+        }),
+      }));
+    const pool = [...skillResults, ...derived].filter(
       (row) =>
         row.skill &&
         (course === "Todos" ||
@@ -3236,6 +3623,7 @@ td {
         (subject === "Todos" || row.subject === subject) &&
         (selectedAssessment === "Todos" || row.assessment === selectedAssessment),
     );
+    const base = pool.filter((row) => familyVisible(row, pool));
     const evaluations = [
       ...A.groupBy(
         base,
@@ -3269,19 +3657,26 @@ td {
     const summarize = (evaluation) => {
       const map = new Map();
       (evaluation?.rows || []).forEach((row) => {
-        const values = map.get(row.skill) || [];
+        const skill = A.displayIndicatorName(row);
+        const family = indicatorFamily(row);
+        const key = `${family}|||${skill}`;
+        const values = map.get(key) || [];
         values.push({
           value: Number(row.achievement),
           weight: Math.max(1, Number(row.itemCount) || 1),
+          skill,
+          family,
         });
-        map.set(row.skill, values);
+        map.set(key, values);
       });
       return new Map(
-        [...map].map(([skill, values]) => [
-          skill,
+        [...map].map(([key, values]) => [
+          key,
           {
             value: A.weightedMean(values),
             count: values.reduce((sum, item) => sum + item.weight, 0),
+            skill: values[0].skill,
+            family: values[0].family,
           },
         ]),
       );
@@ -3289,9 +3684,9 @@ td {
     const currentMap = summarize(currentEvaluation);
     const previousMap = summarize(previousEvaluation);
     const rows = [...new Set([...currentMap.keys(), ...previousMap.keys()])].map(
-      (skill) => {
-        const currentItem = currentMap.get(skill);
-        const previousItem = previousMap.get(skill);
+      (key) => {
+        const currentItem = currentMap.get(key);
+        const previousItem = previousMap.get(key);
         const currentValue = currentItem?.value;
         const previousValue = previousItem?.value;
         const delta =
@@ -3299,7 +3694,12 @@ td {
             ? currentValue - previousValue
             : null;
         return {
-          skill,
+          key,
+          skill: currentItem?.skill || previousItem?.skill || key,
+          family: currentItem?.family || previousItem?.family || "Habilidad",
+          currentValue,
+          previousValue,
+          delta,
           currentValue,
           previousValue,
           delta,
@@ -3332,9 +3732,9 @@ td {
     const course = options.course || $("#skillCourse")?.value || "Sin cursos";
     const subject = $("#skillSubject")?.value || "Todos";
     const selectedAssessment = $("#skillAssessment")?.value || "Todos";
-    const cacheKey = [skillResults.length, course, subject, selectedAssessment, $("#skillSort")?.value].join("|");
+    const cacheKey = [skillResults.length, course, subject, selectedAssessment, $("#skillSort")?.value, $("#skillFamily")?.value].join("|");
     if (!options.course && cache.skillKey === cacheKey) return cache.skill;
-    const base = skillResults.filter(
+    const pool = skillResults.filter(
       (row) =>
         row.skill &&
         Number.isFinite(Number(row.achievement)) &&
@@ -3342,20 +3742,28 @@ td {
         (subject === "Todos" || row.subject === subject) &&
         (selectedAssessment === "Todos" || row.assessment === selectedAssessment),
     );
+    const base = pool.filter((row) => familyVisible(row, pool));
     const summarizeSkills = (rows) => {
       const grouped = new Map();
       rows.forEach((row) => {
-        const skill = A.canonicalSkill(row.skill) || row.skill;
+        const skill = A.displayIndicatorName(row);
+        const family = indicatorFamily(row);
+        const key = `${family}|||${skill}`;
         const weight = Math.max(1, Number(row.itemCount) || 1);
-        const current = grouped.get(skill) || { sum: 0, count: 0 };
+        const current = grouped.get(key) || { sum: 0, count: 0, skill, family };
         current.sum += Number(row.achievement) * weight;
         current.count += weight;
-        grouped.set(skill, current);
+        grouped.set(key, current);
       });
       return new Map(
-        [...grouped].map(([skill, item]) => [
-          skill,
-          { value: item.sum / item.count, count: item.count },
+        [...grouped].map(([key, item]) => [
+          key,
+          {
+            value: item.sum / item.count,
+            count: item.count,
+            skill: item.skill,
+            family: item.family,
+          },
         ]),
       );
     };
@@ -3420,10 +3828,13 @@ td {
     });
     const sort = $("#skillSort")?.value || "decline";
     const rows = [...new Set(evaluations.flatMap((item) => [...item.map.keys()]))]
-      .map((skill) => {
+      .map((key) => {
+        const sample = evaluations.find((item) => item.map.has(key))?.map.get(key);
+        const skill = sample?.skill || key.split("|||").slice(1).join("|||");
+        const family = sample?.family || key.split("|||")[0] || "Habilidad";
         const values = evaluations.map((evaluation, index) => {
-          const item = evaluation.map.get(skill);
-          const prior = index ? evaluations[index - 1].map.get(skill) : null;
+          const item = evaluation.map.get(key);
+          const prior = index ? evaluations[index - 1].map.get(key) : null;
           const delta = item && prior ? item.value - prior.value : null;
           return {
             value: item?.value ?? null,
@@ -3435,7 +3846,9 @@ td {
         });
         const series = values.map((item) => item.value).filter(Number.isFinite);
         return {
+          key,
           skill,
+          family,
           values,
           latestValue: values.at(-1)?.value ?? null,
           latestDelta: values.at(-1)?.delta ?? null,
@@ -3475,7 +3888,7 @@ td {
   function skillMultiCourseData() {
     const level = $("#skillLevel")?.value;
     const selected = $("#skillCourse")?.value;
-    const cacheKey = [skillResults.length, level, selected, $("#skillSubject")?.value, $("#skillAssessment")?.value, $("#skillSort")?.value].join("|");
+    const cacheKey = [skillResults.length, level, selected, $("#skillSubject")?.value, $("#skillAssessment")?.value, $("#skillSort")?.value, $("#skillFamily")?.value].join("|");
     if (cache.multiKey === cacheKey) return cache.multi;
     const candidates = [
       ...new Set(
@@ -3501,8 +3914,19 @@ td {
       return na - nb || a.localeCompare(b, "es");
     });
     const skills = [
-      ...new Set(series.flatMap((item) => item.rows.map((row) => row.skill))),
-    ].sort((a, b) => a.localeCompare(b, "es"));
+      ...new Map(
+        series.flatMap((item) =>
+          item.rows.map((row) => [
+            row.key,
+            { key: row.key, skill: row.skill, family: row.family },
+          ]),
+        ),
+      ).values(),
+    ].sort(
+      (a, b) =>
+        a.skill.localeCompare(b.skill, "es") ||
+        String(a.family).localeCompare(String(b.family), "es"),
+    );
     const result = {
       level,
       courses: series.map((item) => item.course),
@@ -3522,7 +3946,7 @@ td {
     const evaluationFor = (dataset, trial) =>
       dataset.evaluations.find((item) => item.label === trial);
     const skillValue = (dataset, skill, trial) =>
-      evaluationFor(dataset, trial)?.map.get(skill)?.value ?? null;
+      evaluationFor(dataset, trial)?.map.get(skill.key || skill)?.value ?? null;
     const latestItems = series.map((item) => item.latest).filter(Boolean);
     const avgScore = A.average(latestItems.map((item) => item.score));
     const avgScoreDelta = A.average(latestItems.map((item) => item.scoreDelta));
@@ -3598,7 +4022,7 @@ td {
     $("#skillBars").className = "skillTrendGrid";
     $("#skillBars").innerHTML = skills
       .map((skill) => {
-        return `<article class="skillTrendCard"><header><b>${escapeHtml(skill)}</b><small>${trials.length} pruebas</small></header>${series
+        return `<article class="skillTrendCard"><header><b>${familyBadge(skill.family)}${escapeHtml(skill.skill)}</b><small>${trials.length} pruebas</small></header>${series
           .map((dataset) => {
             const values = trials.map((trial) => skillValue(dataset, skill, trial));
             return `<div class="courseSkillRow"><b style="color:${colorOf(dataset.course)}">${escapeHtml(dataset.course)}</b><div class="courseValues">${values
@@ -3624,12 +4048,12 @@ td {
           `<th>${escapeHtml(trial)}</th>${index ? `<th>Δ ${index}→${index + 1}</th>` : ""}`,
       )
       .join("");
-    $("#skillTable").innerHTML = `<table><thead><tr><th>Curso</th><th>Habilidad</th>${evolutionHead}<th>Cambio total</th><th>Pronóstico</th></tr></thead><tbody>${series
+    $("#skillTable").innerHTML = `<table><thead><tr><th>Curso</th><th>Indicador</th>${evolutionHead}<th>Cambio total</th><th>Pronóstico</th></tr></thead><tbody>${series
       .flatMap((dataset) =>
         skills.map((skill) => {
           const values = trials.map((trial) => skillValue(dataset, skill, trial));
           const forecast = A.projectRate(values);
-          return `<tr><td><b style="color:${colorOf(dataset.course)}">${escapeHtml(dataset.course)}</b></td><td>${escapeHtml(skill)}</td>${values
+          return `<tr><td><b style="color:${colorOf(dataset.course)}">${escapeHtml(dataset.course)}</b></td><td>${familyBadge(skill.family)}${escapeHtml(skill.skill)}</td>${values
             .map((value, index) => {
               const previous = index ? values[index - 1] : null;
               const delta =
@@ -3661,7 +4085,7 @@ td {
           .filter((item) => Number.isFinite(item.value))
           .sort((a, b) => b.value - a.value);
         const gap = valid.length > 1 ? valid[0].value - valid.at(-1).value : null;
-        return `<tr><td>${escapeHtml(skill)}</td><td>${escapeHtml(trial)}</td>${values
+        return `<tr><td>${familyBadge(skill.family)}${escapeHtml(skill.skill)}</td><td>${escapeHtml(trial)}</td>${values
           .map(
             (item) =>
               `<td>${Number.isFinite(item.value) ? `${A.nfmt(item.value, 1)}%` : "—"}</td>`,
@@ -3669,7 +4093,7 @@ td {
           .join("")}<td>${gap == null ? "—" : `${A.nfmt(gap, 1)} pp`}</td><td>${valid[0] ? escapeHtml(valid[0].course) : "—"}</td></tr>`;
       }),
     );
-    $("#skillGapTable").innerHTML = `<table><thead><tr><th>Habilidad</th><th>Prueba</th>${courses
+    $("#skillGapTable").innerHTML = `<table><thead><tr><th>Indicador</th><th>Prueba</th>${courses
       .map((course) => `<th>${escapeHtml(course)}</th>`)
       .join("")}<th>Brecha mayor-menor</th><th>Mayor logro</th></tr></thead><tbody>${gapRows.join("")}</tbody></table>`;
   }
@@ -3697,7 +4121,7 @@ td {
       : "";
     if (!rows.length) {
       $("#skillBars").innerHTML =
-        '<div class="emptyState"><b>Sin datos de habilidades</b>Carga informes grupales de ensayos SIMCE o PAES que incluyan habilidad y porcentaje de logro.</div>';
+        '<div class="emptyState"><b>Sin datos del informe UMáximo</b>Carga el PDF grupal original. Se leerán tópicos, contenidos y habilidades tal como aparecen en UMáximo.</div>';
       $("#skillTable").innerHTML = "";
       $("#skillAlert").innerHTML =
         "<small>MAYOR DESCENSO</small><strong>Sin comparación</strong><p>Se requieren indicadores de habilidades del curso.</p>";
@@ -3748,7 +4172,7 @@ td {
     $("#skillBars").innerHTML = rows
       .map(
         (row) =>
-          `<article class="skillTrendCard"><header><b>${escapeHtml(row.skill)}</b><span class="skillDelta ${row.latestDelta < -0.49 ? "down" : row.latestDelta > 0.49 ? "up" : "flat"}">${A.deltaText(row.latestDelta)}</span></header><div class="trialBars">${row.values
+          `<article class="skillTrendCard"><header><b>${familyBadge(row.family)}${escapeHtml(row.skill)}</b><span class="skillDelta ${row.latestDelta < -0.49 ? "down" : row.latestDelta > 0.49 ? "up" : "flat"}">${A.deltaText(row.latestDelta)}</span></header><div class="trialBars">${row.values
             .map(
               (item, index) =>
                 `<div class="trialBar"><b>${Number.isFinite(item.value) ? `${A.nfmt(item.value, 1)}%` : "—"}</b><em>${index ? A.deltaText(item.delta) : "Base"}</em><i style="height:${Number.isFinite(item.value) ? Math.max(2, item.value) : 0}%"></i><span>${escapeHtml(evaluations[index].label)}</span></div>`,
@@ -3793,10 +4217,10 @@ td {
           `<th>${escapeHtml(item.label)}<br><small>${item.date ? A.formatDate(item.date) : ""}</small></th>${index ? `<th>Δ ${index}→${index + 1}</th>` : ""}`,
       )
       .join("");
-    $("#skillTable").innerHTML = `<table><thead><tr><th>Habilidad</th>${head}<th>Cambio total</th><th>Pronóstico</th></tr></thead><tbody>${rows
+    $("#skillTable").innerHTML = `<table><thead><tr><th>Indicador</th>${head}<th>Cambio total</th><th>Pronóstico</th></tr></thead><tbody>${rows
       .map(
         (row) =>
-          `<tr><td><b>${escapeHtml(row.skill)}</b></td>${row.values
+          `<tr><td>${familyBadge(row.family)}<b>${escapeHtml(row.skill)}</b></td>${row.values
             .map(
               (item, index) =>
                 `<td>${Number.isFinite(item.value) ? `${A.nfmt(item.value, 1)}%` : "—"}</td>${index ? `<td class="${item.delta < 0 ? "down" : item.delta > 0 ? "up" : ""}">${A.deltaText(item.delta)}</td>` : ""}`,
@@ -4025,6 +4449,7 @@ td {
       throw Error(
         `${file.name}: se omitió porque no corresponde a un ensayo SIMCE o PAES.`,
       );
+    const umaximo = A.parseUmaximoReport(text, pages.flat());
     const subject =
       A.detectSubject(title) === "Otra asignatura"
         ? "Documento PDF"
@@ -4032,9 +4457,12 @@ td {
     const evaluation = A.detectAssessment(title);
     const course = A.normalizeCourse(title);
     const evaluationName =
+      umaximo.evaluationName ||
       (file.name.match(/Ensayo\s*(?:N[°º.]?\s*)?\d+\s*(?:SIMCE|PAES)?[^-]*/i) ||
-        [])[0]?.trim() || evaluation;
-    const evaluationDate = A.detectDate(text, file.lastModified);
+        [])[0]?.trim() ||
+      evaluation;
+    const evaluationDate =
+      umaximo.evaluationDate || A.detectDate(text, file.lastModified);
     const groupSummary = text.match(
       /Resultados\s+generales[\s\S]{0,300}?(\d{3})[\s\S]{0,140}?Logro:\s*(\d{1,3})%/i,
     );
@@ -4074,10 +4502,10 @@ td {
         });
       items
         .filter(
-          (item) => item.x >= 32 && item.x <= 70 && /^\d{1,3}%$/.test(item.text),
+          (item) => item.x >= 32 && item.x <= 80 && /^\d{1,3}%$/.test(item.text),
         )
         .forEach((achievementItem) => {
-          const skillText = lookup(achievementItem.y, 520, 2000, 9)
+          const skillText = lookup(achievementItem.y, 470, 2000, 16)
             .map((item) => item.text)
             .join(" ");
           const skill = A.canonicalSkill(skillText);
@@ -4088,6 +4516,7 @@ td {
             assessment: evaluation,
             evaluationName,
             evaluationDate,
+            family: "Habilidad",
             skill,
             achievement: Number(achievementItem.text.replace("%", "")),
             groupScore,
@@ -4097,15 +4526,32 @@ td {
           });
         });
     });
-    const skills = [...new Set(skillRows.map((row) => row.skill))].map((skill) => {
-      const rows = skillRows.filter((row) => row.skill === skill);
-      return {
-        ...rows[0],
-        achievement:
-          rows.reduce((sum, row) => sum + row.achievement, 0) / rows.length,
-        itemCount: rows.length,
-      };
-    });
+    const fromReport = (umaximo.indicators || []).map((row) => ({
+      course,
+      subject,
+      assessment: evaluation,
+      evaluationName,
+      evaluationDate,
+      family: row.family || "Habilidad",
+      skill: row.skill,
+      achievement: row.achievement,
+      itemCount: row.itemCount || 1,
+      groupScore,
+      groupAchievement,
+      source: file.name,
+      importedAt: new Date().toISOString(),
+    }));
+    const skills = fromReport.length
+      ? fromReport
+      : [...new Set(skillRows.map((row) => row.skill))].map((skill) => {
+          const rows = skillRows.filter((row) => row.skill === skill);
+          return {
+            ...rows[0],
+            achievement:
+              rows.reduce((sum, row) => sum + row.achievement, 0) / rows.length,
+            itemCount: rows.length,
+          };
+        });
     return { students: out, skills };
   }
 
@@ -4189,9 +4635,9 @@ td {
       recomputePrevious();
       saveData();
       refreshCourses();
-      $("#valid").textContent = `✓ ${fresh.length} resultados · ${freshSkillCount} habilidades nuevas · ${updatedSkillCount} actualizadas`;
+      $("#valid").textContent = `✓ ${fresh.length} resultados · ${freshSkillCount} indicadores nuevos · ${updatedSkillCount} actualizados`;
       toast(
-        `${fresh.length} resultados, ${freshSkillCount} habilidades nuevas y ${updatedSkillCount} actualizadas.${omitted.length ? ` ${omitted.length} archivo(s) de pruebas o diagnósticos fueron excluidos.` : ""}`,
+        `${fresh.length} resultados, ${freshSkillCount} indicadores UMáximo nuevos y ${updatedSkillCount} actualizados.${omitted.length ? ` ${omitted.length} archivo(s) de pruebas o diagnósticos fueron excluidos.` : ""}`,
       );
     } catch (error) {
       toast("No se pudo leer: " + error.message);
@@ -4327,7 +4773,7 @@ td {
       "Por verificar en currículum vigente",
     ]);
     const skillTable = weakSkills.slice(0, 12).map((row) => [
-      row.skill,
+      `${row.family ? `${row.family}: ` : ""}${row.skill}`,
       Number.isFinite(row.previousValue) ? `${A.nfmt(row.previousValue, 1)}%` : "Sin base",
       Number.isFinite(row.currentValue) ? `${A.nfmt(row.currentValue, 1)}%` : "—",
       row.delta == null ? "Sin comparación" : A.deltaText(row.delta),
@@ -4972,9 +5418,22 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
     return doc.lastAutoTable.finalY;
   }
 
+  function skillLabel(skill) {
+    if (skill && typeof skill === "object") return skill.skill || "";
+    return String(skill || "");
+  }
+
+  function skillTypeLabel(skill, fallback = "Habilidad") {
+    if (skill && typeof skill === "object") return skill.family || fallback;
+    return fallback;
+  }
+
   function skillValueFor(dataset, skill, trial) {
-    return dataset.evaluations.find((item) => item.label === trial)?.map.get(skill)
-      ?.value ?? null;
+    const key = skill?.key || skill;
+    return (
+      dataset.evaluations.find((item) => item.label === trial)?.map.get(key)
+        ?.value ?? null
+    );
   }
 
   function exportRows() {
@@ -5061,7 +5520,7 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
       multi.series.length > 1
     ) {
       const valueFor = (dataset, skill, trial) =>
-        dataset.evaluations.find((item) => item.label === trial)?.map.get(skill)
+        dataset.evaluations.find((item) => item.label === trial)?.map.get(skill?.key || skill)
           ?.value ?? null;
       const summaryRows = multi.series.flatMap((dataset) =>
         dataset.evaluations.map((item, index) => ({
@@ -5080,7 +5539,12 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
       );
       const matrixRows = multi.series.flatMap((dataset) =>
         multi.skills.map((skill) => {
-          const result = { Nivel: multi.level, Curso: dataset.course, Habilidad: skill };
+          const result = {
+            Nivel: multi.level,
+            Curso: dataset.course,
+            Tipo: skillTypeLabel(skill),
+            Indicador: skillLabel(skill),
+          };
           const values = multi.trials.map((trial) => valueFor(dataset, skill, trial));
           multi.trials.forEach((trial, index) => {
             result[`${index + 1}_${trial}_porcentaje`] = round(values[index]);
@@ -5110,7 +5574,8 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
             return {
               Nivel: multi.level,
               Curso: dataset.course,
-              Habilidad: skill,
+              Tipo: skillTypeLabel(skill),
+              Indicador: skillLabel(skill),
               Desde: multi.trials[index],
               Hasta: trial,
               Porcentaje_anterior: round(previous),
@@ -5137,7 +5602,12 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
           const valid = values
             .filter((item) => Number.isFinite(item.value))
             .sort((a, b) => b.value - a.value);
-          const result = { Nivel: multi.level, Habilidad: skill, Prueba: trial };
+          const result = {
+            Nivel: multi.level,
+            Tipo: skillTypeLabel(skill),
+            Indicador: skillLabel(skill),
+            Prueba: trial,
+          };
           values.forEach((item) => (result[item.course] = round(item.value)));
           result.Brecha_mayor_menor_pp =
             valid.length > 1 ? round(valid[0].value - valid.at(-1).value) : "";
@@ -5176,7 +5646,7 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
       Fuente: item.source,
     }));
     const matrixRows = rows.map((row) => {
-      const result = { Habilidad: row.skill };
+      const result = { Tipo: row.family || "Habilidad", Indicador: row.skill };
       evaluations.forEach((item, index) => {
         result[`${index + 1}_${item.label}_porcentaje`] = round(row.values[index].value);
         if (index)
@@ -5190,7 +5660,8 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
       row.values.slice(1).map((item, index) => ({
         Curso: $("#skillCourse").value,
         Asignatura: $("#skillSubject").value,
-        Habilidad: row.skill,
+        Tipo: row.family || "Habilidad",
+        Indicador: row.skill,
         Desde: evaluations[index].label,
         Hasta: evaluations[index + 1].label,
         Porcentaje_anterior: round(row.values[index].value),
@@ -5425,7 +5896,7 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
         ),
       }));
       pdfLineChart(doc, {
-        title: skill,
+        title: `${skillTypeLabel(skill)} · ${skillLabel(skill)}`,
         x: 14,
         y: top,
         w: 180,
@@ -5476,7 +5947,7 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
           skillValueFor(dataset, skill, trial),
         );
         const forecast = A.projectRate(values);
-        const cells = [dataset.course, skill];
+        const cells = [dataset.course, `${skillTypeLabel(skill)} · ${skillLabel(skill)}`];
         values.forEach((value, index) => {
           cells.push(Number.isFinite(value) ? `${A.nfmt(value, 1)}%` : "—");
           if (index) {
@@ -5553,7 +6024,7 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
         const gap =
           valid.length > 1 ? valid[0].value - valid.at(-1).value : null;
         return [
-          skill,
+          `${skillTypeLabel(skill)} · ${skillLabel(skill)}`,
           trial,
           ...values.map((item) =>
             Number.isFinite(item.value) ? `${A.nfmt(item.value, 1)}%` : "—",
@@ -5737,7 +6208,11 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
       doc.setFont("helvetica", "bold");
       doc.setFontSize(10);
       doc.setTextColor(18, 45, 98);
-      doc.text(row.skill, x + 5, y + 8);
+      doc.text(
+        `${row.family ? `${row.family}: ` : ""}${row.skill}`.slice(0, 42),
+        x + 5,
+        y + 8,
+      );
       doc.setFontSize(8);
       doc.setTextColor(
         row.latestDelta < -0.49 ? 182 : row.latestDelta > 0.49 ? 35 : 89,
@@ -5778,7 +6253,9 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
       startY: 34,
       head: matrixHead,
       body: rows.map((row) => {
-        const cells = [row.skill];
+        const cells = [
+          `${row.family ? `${row.family}: ` : ""}${row.skill}`,
+        ];
         row.values.forEach((item, index) => {
           cells.push(Number.isFinite(item.value) ? `${A.nfmt(item.value, 1)}%` : "—");
           if (index) cells.push(A.deltaText(item.delta));
@@ -6064,7 +6541,7 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
           ].filter(Number.isFinite);
           const next = A.projectRate(series).next;
           return [
-            row.skill,
+            `${row.family ? `${row.family}: ` : ""}${row.skill}`,
             Number.isFinite(row.previousValue)
               ? `${A.nfmt(row.previousValue, 1)}%`
               : "Sin base",
@@ -6401,7 +6878,7 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
       invalidate();
       render();
     };
-    ["#skillLevel", "#skillCourse", "#skillSubject", "#skillAssessment"].forEach(
+    ["#skillLevel", "#skillCourse", "#skillSubject", "#skillAssessment", "#skillFamily"].forEach(
       (selector) => {
         $(selector).onchange = () => {
           cache.skillKey = "";
