@@ -2427,14 +2427,49 @@ td {
   }
 
   function detectSubject(text) {
-    const value = String(text || "");
-    if (/matem[aá]tica\s*2|\bM2\b/i.test(value)) return "Matemática M2";
-    if (/matem[aá]tica\s*1|\bM1\b/i.test(value)) return "Matemática M1";
-    if (/ciencia|biolog|qu[ií]mica|f[ií]sica/i.test(value)) return "Ciencias";
-    if (/historia|sociedad|ciudadan/i.test(value)) return "Historia";
-    if (/leng|lect|comprensi/i.test(value)) return "Comprensión lectora";
-    if (/matem/i.test(value)) return "Matemática";
+    const value = String(text || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    if (/matematica\s*2|\bm2\b/.test(value)) return "Matemática M2";
+    if (/matematica\s*1|\bm1\b/.test(value)) return "Matemática M1";
+    const headed = value.match(
+      /\b(?:simce|paes)\s+(comprension(?:\s+de(?:\s+la)?)?\s+(?:lectura|lectora)|lectura|lenguaje|lengua y literatura|matematica|ciencias?|historia)\b/,
+    );
+    if (headed) {
+      const token = headed[1];
+      if (/comprension|lectura|lectora|lengua/.test(token)) return "Comprensión lectora";
+      if (/ciencia/.test(token)) return "Ciencias";
+      if (/historia/.test(token)) return "Historia";
+      return "Matemática";
+    }
+    if (
+      /comprension(?:\s+de(?:\s+la)?)?[\s_-]+(?:lectura|lectora)/.test(value) ||
+      /lengua\s+y\s+literatura/.test(value) ||
+      /\blenguaje\b/.test(value)
+    )
+      return "Comprensión lectora";
+    if (
+      /\bciencias?\b/.test(value) ||
+      /\bbiologia\b/.test(value) ||
+      /\bquimica\b/.test(value) ||
+      /\bfisica\b/.test(value)
+    )
+      return "Ciencias";
+    if (/\bhistoria\b|\bsociedad\b|ciudadan/.test(value)) return "Historia";
+    if (/\blectura\b/.test(value)) return "Comprensión lectora";
+    if (/matem/.test(value)) return "Matemática";
     return "Otra asignatura";
+  }
+
+  function resolveSubject(source, subject) {
+    const fromSource = detectSubject(source);
+    if (fromSource !== "Otra asignatura") return fromSource;
+    const saved = String(subject || "").trim();
+    if (saved && saved !== "Otra asignatura" && saved !== "Documento PDF")
+      return saved;
+    const fromSaved = detectSubject(saved);
+    return fromSaved !== "Otra asignatura" ? fromSaved : saved || "Otra asignatura";
   }
 
   function detectAssessment(text) {
@@ -2977,6 +3012,7 @@ td {
     normalizeCourse,
     resolveCourse,
     detectSubject,
+    resolveSubject,
     detectAssessment,
     isEligibleTrial,
     canonicalSkill,
@@ -3070,6 +3106,24 @@ td {
   eq(A.normalizeCourse("Informe 2° Medio A SIMCE"), "2° Medio A", "normalizeCourse");
   eq(A.courseLevelName("II Medio B"), "II Medio", "courseLevelName");
   eq(A.detectSubject("Ensayo PAES Matemática M1"), "Matemática M1", "detectSubject");
+  eq(A.detectSubject("Ensayo 1 SIMCE Comprensión lectora 2° Medio"), "Comprensión lectora", "detectSubject lectora 2 medio");
+  eq(
+    A.detectSubject("2° Medio A Comprensión lectora Ensayo 1 SIMCE.pdf"),
+    "Comprensión lectora",
+    "detectSubject lectora por nombre de archivo",
+  );
+  eq(
+    A.detectSubject("Ensayo 1 SIMCE Comprensión lectora conciencia literaria II Medio"),
+    "Comprensión lectora",
+    "detectSubject no confunde conciencia con ciencias",
+  );
+  eq(A.detectSubject("Ensayo 2 SIMCE Ciencias 2° Medio"), "Ciencias", "detectSubject ciencias 2 medio");
+  eq(A.detectSubject("Ensayo 1 SIMCE Lectura 4° Básico"), "Comprensión lectora", "detectSubject lectura");
+  eq(
+    A.resolveSubject("Informe 2 medio comprensión lectora.pdf", "Ciencias"),
+    "Comprensión lectora",
+    "resolveSubject corrige lectora mal etiquetada",
+  );
   eq(A.detectAssessment("Ensayo 3 SIMCE Lenguaje"), "SIMCE", "detectAssessment");
   eq(A.isEligibleTrial("Ensayo 2 SIMCE Matemática"), true, "eligible ensayo");
   eq(A.isEligibleTrial("Evaluación diagnóstica SIMCE"), false, "eligible diagnóstico");
@@ -3262,7 +3316,7 @@ td {
             ...row,
             course: A.resolveCourse(row.source, row.course),
             assessment: row.assessment || A.detectAssessment(row.source || ""),
-            subject: row.subject || A.detectSubject(row.source || ""),
+            subject: A.resolveSubject(row.source, row.subject),
           }))
         : [];
     } catch {
@@ -3278,6 +3332,7 @@ td {
             ...row,
             family: row.family || "Habilidad",
             skill: row.skill,
+            subject: A.resolveSubject(row.source, row.subject),
           }))
         : [];
     } catch {
@@ -4704,10 +4759,14 @@ td {
         `${file.name}: se omitió porque no corresponde a un ensayo SIMCE o PAES.`,
       );
     const umaximo = A.parseUmaximoReport(text, pages.flat());
+    const fromFile = A.detectSubject(file.name);
+    const fromText = A.detectSubject(title);
     const subject =
-      A.detectSubject(title) === "Otra asignatura"
-        ? "Documento PDF"
-        : A.detectSubject(title);
+      fromFile !== "Otra asignatura"
+        ? fromFile
+        : fromText !== "Otra asignatura"
+          ? fromText
+          : "Documento PDF";
     const evaluation = A.detectAssessment(title);
     const course = A.normalizeCourse(title);
     const evaluationName =
@@ -7203,11 +7262,16 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
             ...row,
             course: A.resolveCourse(row.source, row.course),
             assessment: row.assessment || A.detectAssessment(row.source || ""),
-            subject: row.subject || A.detectSubject(row.source || ""),
+            subject: A.resolveSubject(row.source, row.subject),
           }))
           .filter(A.isEligibleTrial);
         skillResults = Array.isArray(payload.skillResults)
-          ? payload.skillResults.filter(A.isEligibleTrial)
+          ? payload.skillResults
+              .filter(A.isEligibleTrial)
+              .map((row) => ({
+                ...row,
+                subject: A.resolveSubject(row.source, row.subject),
+              }))
           : [];
         recomputePrevious();
         $("#school").value = payload.school || $("#school").value;
@@ -7245,6 +7309,7 @@ REGLA DE FORMATO: en “Plan individual por estudiante” responde únicamente c
     students = loadSaved();
     skillResults = loadSavedSkills();
     recomputePrevious();
+    if (students.length || skillResults.length) saveData();
     bind();
     refreshCourses();
     applyRole();
